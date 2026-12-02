@@ -20,8 +20,8 @@ no session picker, user avatars, network access or autologin.
   lock screen: the NIRUX banner is typed out in `#` characters above the
   clock and the form, with "A MINIMAL X11 DESKTOP" under it and a blinking
   block cursor. The form works from the first frame; the animation never
-  touches input. `style = "classic"` brings back the plain title (see
-  [Theme](#theme)).
+  touches input. Four more looks: `classic` (the plain title), `chrome`,
+  `deck` and `studio` (see [Looks](#looks)).
 - Username prefill: `NIRULOGIN_USER` if set, otherwise the last user who signed
   in successfully, otherwise the only human account (uid ≥ 1000 with a valid
   login shell), otherwise an empty, focused field.
@@ -43,6 +43,61 @@ no session picker, user avatars, network access or autologin.
   it from the active suite theme.
 - Passwords and responses are held in zeroizing buffers, and the serialized
   greetd message is wiped after it is written.
+
+## Looks
+
+Five looks, all in the colours of the active NIRUX theme, light or dark,
+with or without a wallpaper. Every look has the same controls in the same
+Tab order and the same keys: username, password with the layout
+placeholder, the layout switch (F2 or Ctrl+Space), Power off and Restart
+behind their confirmation, the Caps Lock warning and the failure messages.
+Every look works without a mouse.
+
+| Look | |
+|---|---|
+| `ascii` (default) | The NIRUX banner typed out in `#` characters, like the lock screen and the screensaver |
+| `classic` | The plain NIRUX title of NIRULOGIN 0.2 |
+| `chrome` | The NIRUX logo in shaded chrome letters with a bevel, an outline and a drop shadow, over raster bars in the theme colours, like the title screens of the NIRUX games. It appears with a short tape loader flicker and a left to right reveal (1.3 s), then stands still; every 20 s a glint sweeps across it. The tagline and the clock are in the NIRUX retro font |
+| `deck` | A hi-fi front panel like NIRUX AUDIO and NIRUAMP: a brushed chassis with screws, the clock and the date on a recessed dot-matrix LCD (with READY, KBD and CAPS annunciators), the fields in recessed slots, a lamp button to sign in and lamp buttons for the layout, Power off and Restart |
+| `studio` | Flat and modern like the NIRUX Studio REAPER theme: matte layers, 1 px lines, a large clock, a card with the form, the accent as a fill, line icons, and a bar along the bottom |
+
+![chrome](docs/screenshots/chrome-dark.png)
+![deck](docs/screenshots/deck-dark.png)
+![studio](docs/screenshots/studio-dark.png)
+
+In a light theme (Niru Carl Larsson), and `studio` over a wallpaper:
+
+![chrome, light](docs/screenshots/chrome-light.png)
+![deck, light](docs/screenshots/deck-light.png)
+![studio, light](docs/screenshots/studio-light.png)
+![studio over a wallpaper](docs/screenshots/studio-wallpaper.png)
+
+`chrome` and `deck` take the theme's accent for the lower half of the
+letters, the raster bars, the LCD and the lamps; a grey accent (Niru Noir)
+becomes the NIRUX amber, as in NIRUX AUDIO. Text is lifted to at least
+4.5:1 contrast against what it stands on (7:1 for the clock and the field
+text), in every NIRU theme.
+
+**Resources.** Each look paints its static parts (raster bars and logo,
+chassis and LCD frame, card and bar) once per monitor layout; after that
+only the clock and the caret are redrawn, twice a second, as in `ascii`.
+Only `chrome` animates afterwards, and only its logo's rectangle: 25 frames
+a second for the 1.3 s intro and 20 for the 0.9 s glint every 20 s. Idle
+CPU under Xvfb at 1920x1080 over 30 s: ascii 1.0 %, classic 0.8 %, chrome
+0.9 %, deck 1.3 %, studio 1.3 % of one core.
+
+**Never blank.** A look that does not fit the form monitor (for example
+`deck` needs 440 px of width) is replaced by `ascii` on that monitor. A
+look that fails while painting is caught and replaced by `ascii` for the
+rest of the run, and that frame already shows the form. An unknown style,
+a missing or bad theme file, or a NIRULOGIN older than 0.4 reading
+`chrome`, `deck` or `studio` all show `ascii`. The new looks need no font
+file beyond the one the greeter already needs: the retro font is compiled
+in.
+
+With NIRUX the look is chosen with `nirux login style NAME` or in
+NIRUSETTINGS (Appearance, Login screen), and NIRUX writes it to
+`/etc/nirulogin/theme.toml`.
 
 ## Requirements
 
@@ -133,8 +188,17 @@ Command line:
 ```sh
 nirulogin --version
 nirulogin --help
-nirulogin --preview     # window-only test mode; authentication is disabled
+nirulogin --preview [--size WxH] [--style NAME]
 ```
+
+`--preview` shows the login screen in an ordinary window (1280x800 by
+default) as the current user, for example from NIRUSETTINGS or
+`nirux login preview`. It never connects to greetd (even with
+`GREETD_SOCK` set): signing in only shows "Preview mode: authentication is
+disabled", Power off and Restart only say they are disabled, the layout
+switch changes the label but never runs `setxkbmap`, and the window never
+grabs the keyboard focus. `--style NAME` overrides the theme file's style
+(an unknown name is `ascii`).
 
 ## Configuration
 
@@ -155,8 +219,8 @@ Environment variables in the greetd command line:
   `~/.local/bin/niruwm-session`.
 - `NIRULOGIN_THEME=/path/to/theme.toml` selects another theme file (previews,
   tests).
-- `NIRULOGIN_STYLE=ascii` or `NIRULOGIN_STYLE=classic` overrides the theme
-  file's `style`.
+- `NIRULOGIN_STYLE=NAME` overrides the theme file's `style` (`--style`
+  overrides both).
 
 ### Theme
 
@@ -175,10 +239,13 @@ accent     = "#5a5a60"
 error      = "#d77a7a"
 wallpaper  = "/usr/share/nirulogin/wallpaper.png"   # optional, PNG only
 dim        = 0.45                                   # optional, 0 black .. 1 unchanged
-style      = "ascii"                                # optional, "ascii" (default) or "classic"
+style      = "ascii"                                # optional: ascii (default), classic, chrome, deck, studio
 ```
 
-NIRUX writes this file from the active theme during `nirux update`.
+`focus` is read as `accent` when no `accent` line is given (the NIRU theme
+files call it that). NIRUX 0.12.418 and newer write this file from the
+active theme and `~/.config/nirux/login.toml` on every `nirux update`, on
+`nirux login style NAME` and after a theme change.
 
 #### Style
 
@@ -265,8 +332,21 @@ X11 and font libraries. The minimum Rust version is 1.85 (Debian 13). `cargo tes
 includes a fake greetd server on a temporary socket that covers success, an auth
 error, extra secret/visible prompts, info/error messages, `Escape` cancel
 (`CancelSession`), an oversized message and the `StartSession` command and
-environment. CI runs `cargo fmt --check`, clippy with `-D warnings`, the tests,
-an Xvfb `--preview` screenshot smoke and an MSRV build.
+environment. The look tests check every look's geometry on nine monitor
+sizes, the contrast of its colours in all ten NIRU themes (with and without
+a wallpaper), the fallbacks to `ascii`, the preview's limits, and render
+all five looks in a dark and a light theme on one monitor, on two monitors
+of different sizes and over a wallpaper
+(`NIRULOGIN_SNAPSHOTS=DIR cargo test snapshots` writes the images).
+
+`tests/xvfb.sh BIN XSHOT OUTDIR` drives every look with the keyboard only
+under Xvfb against a fake greetd (`tests/fake-greetd.py`): a wrong
+password, F2, both power dialogs cancelled, Caps Lock, Tab round to the
+password and a sign-in that must end the greeter after greetd's Success;
+it measures the idle CPU and checks that `--preview` never connects to
+greetd. `XSHOT` is `cargo build --example xshot`. CI runs `cargo fmt
+--check`, clippy with `-D warnings`, the tests, `tests/xvfb.sh` and an MSRV
+build.
 
 ## Status, disclaimer and how it's made
 

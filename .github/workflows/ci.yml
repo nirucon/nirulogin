@@ -15,27 +15,17 @@ jobs:
       - run: cargo test --locked
       - run: cargo build --release --locked
       - run: ./target/release/nirulogin --version
-      - name: Xvfb --preview screenshot smoke
+      - name: Keyboard-only flow of every look under Xvfb, fake greetd
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb x11-xkb-utils x11-apps imagemagick fonts-dejavu-core libxkbcommon-x11-0 >/dev/null
-          Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp & XVFB=$!
-          sleep 2
-          export DISPLAY=:99
-          NIRULOGIN_USER=preview NIRULOGIN_LAYOUTS=se,us ./target/release/nirulogin --preview & APP=$!
-          sleep 3
-          kill -0 "$APP"
-          xwd -root -silent | convert xwd:- preview.png
-          # A blank or crashed greeter is a single colour; the form is not.
-          colors=$(convert preview.png -format '%k' info:)
-          echo "distinct colours: $colors"
-          test "$colors" -gt 16
-          kill "$APP" "$XVFB"
+          sudo apt-get install -y -qq xvfb x11-xkb-utils xdotool python3 fonts-dejavu-core libxkbcommon-x11-0 >/dev/null
+          cargo build --release --locked --example xshot
+          NIRULOGIN_CPU_SECONDS=3 sh tests/xvfb.sh target/release/nirulogin target/release/examples/xshot xvfb-out
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: preview-screenshot
-          path: preview.png
+          name: xvfb-screenshots
+          path: xvfb-out
           retention-days: 1
 
   msrv:
