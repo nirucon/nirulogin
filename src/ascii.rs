@@ -17,7 +17,7 @@
 //! character while typing, the cursor's cell when it blinks).
 
 use crate::display::Rect;
-use crate::theme::Color;
+use crate::theme::{contrast, Color};
 use ab_glyph::{point, Font, FontArc, Glyph, PxScale, ScaleFont};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -172,25 +172,6 @@ pub fn banner_size(
     let by_width = width as f32 * share / (columns() as f32 * advance.max(0.1));
     let by_height = height as f32 * max_height / (BANNER.len() as f32 * line.max(0.1));
     by_width.min(by_height).clamp(6.0, 96.0)
-}
-
-/// Relative luminance (WCAG).
-fn luminance(colour: Color) -> f32 {
-    let channel = |v: u8| {
-        let c = f32::from(v) / 255.0;
-        if c <= 0.039_28 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    0.2126 * channel(colour.r) + 0.7152 * channel(colour.g) + 0.0722 * channel(colour.b)
-}
-
-/// WCAG contrast between two colours, 1 to 21.
-fn contrast(a: Color, b: Color) -> f32 {
-    let (la, lb) = (luminance(a), luminance(b));
-    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
 /// The banner colour: the theme's accent when it reads well on the

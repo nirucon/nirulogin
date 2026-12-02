@@ -15,12 +15,16 @@
 //! error      = "#d77a7a"
 //! wallpaper  = "/usr/share/nirulogin/wallpaper.png"  # PNG, greeter-readable
 //! dim        = "0.55"                                 # 0 = black, 1 = unchanged
-//! style      = "ascii"                                # or "classic"
+//! style      = "ascii"                                # see Style
 //! ```
 //!
 //! `style` picks the look: `ascii` (the default) types the NIRUX ascii
 //! banner above the form, like the screensaver and lock screen; `classic` is
-//! the plain title of NIRULOGIN 0.2. `NIRULOGIN_STYLE` overrides the file.
+//! the plain title of NIRULOGIN 0.2; `chrome`, `deck` and `studio` are the
+//! looks of NIRULOGIN 0.4. An unknown style is `ascii`, so an older greeter
+//! reading a newer file still shows a working screen. `NIRULOGIN_STYLE`
+//! (and `--style` in a preview) overrides the file. NIRUX also writes
+//! `focus`, which is read as `accent` when no `accent` line comes first.
 
 use std::path::{Path, PathBuf};
 
@@ -53,6 +57,46 @@ impl Color {
         )
     }
 
+    /// Relative luminance (WCAG), 0 to 1.
+    pub fn luminance(self) -> f32 {
+        let channel = |v: u8| {
+            let c = f32::from(v) / 255.0;
+            if c <= 0.039_28 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(self.r) + 0.7152 * channel(self.g) + 0.0722 * channel(self.b)
+    }
+
+    /// Rough colourfulness, 0 (grey) to 1.
+    pub fn saturation(self) -> f32 {
+        let max = self.r.max(self.g).max(self.b);
+        let min = self.r.min(self.g).min(self.b);
+        if max == 0 {
+            0.0
+        } else {
+            f32::from(max - min) / f32::from(max)
+        }
+    }
+
+    pub fn is_light(self) -> bool {
+        self.luminance() > 0.35
+    }
+
+    pub const BLACK: Color = Color::new(0, 0, 0);
+    pub const WHITE: Color = Color::new(255, 255, 255);
+
+    /// Scale towards black (`t` < 0) or white (`t` > 0).
+    pub fn shade(self, t: f32) -> Color {
+        if t < 0.0 {
+            self.mix(Color::BLACK, -t)
+        } else {
+            self.mix(Color::WHITE, t)
+        }
+    }
+
     pub fn parse(value: &str) -> Option<Self> {
         // "#rrggbb" or bare "rrggbb" (the form NIRUX appearance.toml uses).
         let value = value.trim();
@@ -65,6 +109,32 @@ impl Color {
     }
 }
 
+/// WCAG contrast between two colours, 1 to 21.
+pub fn contrast(a: Color, b: Color) -> f32 {
+    let (la, lb) = (a.luminance(), b.luminance());
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// `fg`, moved towards black or white (whichever `bg` is not) just far
+/// enough to reach `min` contrast against `bg`.
+pub fn readable(fg: Color, bg: Color, min: f32) -> Color {
+    if contrast(fg, bg) >= min {
+        return fg;
+    }
+    let target = if bg.is_light() {
+        Color::BLACK
+    } else {
+        Color::WHITE
+    };
+    for step in 1..=20 {
+        let c = fg.mix(target, step as f32 / 20.0);
+        if contrast(c, bg) >= min {
+            return c;
+        }
+    }
+    target
+}
+
 /// The login screen's look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Style {
@@ -73,14 +143,36 @@ pub enum Style {
     Ascii,
     /// The plain "NIRUX" title and tagline.
     Classic,
+    /// A retro chrome NIRUX logo over raster bars, like the NIRUX games.
+    Chrome,
+    /// A hi-fi front panel like NIRUX AUDIO: LCD clock and lamp buttons.
+    Deck,
+    /// Flat and modern like the NIRUX Studio REAPER theme.
+    Studio,
 }
 
 impl Style {
+    /// Every style, in the order settings list them.
+    pub const ALL: [Style; 5] = [
+        Style::Ascii,
+        Style::Classic,
+        Style::Chrome,
+        Style::Deck,
+        Style::Studio,
+    ];
+
     pub fn parse(value: &str) -> Option<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "ascii" => Some(Self::Ascii),
-            "classic" => Some(Self::Classic),
-            _ => None,
+        let value = value.trim().to_ascii_lowercase();
+        Self::ALL.into_iter().find(|s| s.name() == value)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Style::Ascii => "ascii",
+            Style::Classic => "classic",
+            Style::Chrome => "chrome",
+            Style::Deck => "deck",
+            Style::Studio => "studio",
         }
     }
 }
@@ -136,6 +228,7 @@ impl Theme {
 
     pub fn parse(text: &str) -> Self {
         let mut theme = Self::default();
+        let mut accent_set = false;
         for line in text.lines() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') || line.starts_with('[') {
@@ -159,7 +252,12 @@ impl Theme {
                 "foreground" => &mut theme.foreground,
                 "muted" => &mut theme.muted,
                 "border" => &mut theme.border,
-                "accent" => &mut theme.accent,
+                "accent" => {
+                    accent_set = true;
+                    &mut theme.accent
+                }
+                // NIRU themes call the accent `focus`.
+                "focus" if !accent_set => &mut theme.accent,
                 "error" => &mut theme.error,
                 "wallpaper" => {
                     if value.starts_with('/') {
@@ -318,6 +416,49 @@ mod tests {
         assert_eq!(Theme::parse("style = \"classic\"").style, Style::Classic);
         assert_eq!(Theme::parse("style = Classic # old").style, Style::Classic);
         assert_eq!(Theme::parse("style = \"crt\"").style, Style::Ascii);
+        for style in Style::ALL {
+            let text = format!("style = \"{}\"", style.name().to_uppercase());
+            assert_eq!(Theme::parse(&text).style, style);
+        }
+        // An unknown style after a known one keeps the known one; a bare
+        // unknown file line never breaks the rest.
+        assert_eq!(
+            Theme::parse("style = \"deck\"\nstyle = \"future\"").style,
+            Style::Deck
+        );
+    }
+
+    #[test]
+    fn a_bad_theme_file_is_the_builtin_palette_and_ascii() {
+        for text in [
+            "\u{0}\u{1}garbage\n=\n[[[",
+            "background = \"#zzzzzz\"\nstyle = 7",
+            "style = \"chrome",
+            "background",
+        ] {
+            let t = Theme::parse(text);
+            assert_eq!(t.style, Style::Ascii, "{text:?}");
+            assert_eq!(t.background, Theme::default().background);
+        }
+    }
+
+    #[test]
+    fn focus_is_the_accent_unless_accent_is_given() {
+        let t = Theme::parse("focus = \"a63d2f\"");
+        assert_eq!(t.accent, Color::new(0xa6, 0x3d, 0x2f));
+        let t = Theme::parse("accent = \"112233\"\nfocus = \"a63d2f\"");
+        assert_eq!(t.accent, Color::new(0x11, 0x22, 0x33));
+    }
+
+    #[test]
+    fn readable_reaches_the_contrast_it_is_asked_for() {
+        let bg = Color::new(0x0f, 0x0f, 0x10);
+        let grey = Color::new(0x2a, 0x2a, 0x2d);
+        assert!(contrast(readable(grey, bg, 4.5), bg) >= 4.5);
+        let paper = Color::new(0xf3, 0xec, 0xe0);
+        assert!(contrast(readable(paper, paper, 4.5), paper) >= 4.5);
+        let ok = Color::new(0xe5, 0xe5, 0xe5);
+        assert_eq!(readable(ok, bg, 4.5), ok);
     }
 
     #[test]

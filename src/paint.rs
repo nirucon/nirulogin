@@ -54,6 +54,16 @@ fn load_first(paths: &[&str]) -> Result<FontArc, String> {
     Err("no usable system font found".into())
 }
 
+/// Coverage of pixel centre (`px`, `py`) by a rounded rectangle.
+fn rounded_coverage(px: f32, py: f32, x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
+    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+    let qx = (px - cx).abs() - (w / 2.0 - r);
+    let qy = (py - cy).abs() - (h / 2.0 - r);
+    let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
+    let d = outside + qx.max(qy).min(0.0) - r;
+    (0.5 - d).clamp(0.0, 1.0)
+}
+
 impl Painter {
     pub fn new(width: u32, height: u32) -> Self {
         Self {
@@ -69,6 +79,53 @@ impl Painter {
         self.height = height;
         if self.pixels.len() != len {
             self.pixels.resize(len, 0);
+        }
+    }
+
+    /// A painter over existing pixels (`width` x `height`).
+    pub fn from_pixels(width: u32, height: u32, pixels: Vec<u32>) -> Self {
+        let mut p = Self {
+            width,
+            height,
+            pixels,
+        };
+        p.pixels.resize((width * height) as usize, 0);
+        p
+    }
+
+    pub fn into_pixels(self) -> Vec<u32> {
+        self.pixels
+    }
+
+    /// A copy of the pixels under `r` (clipped to the painter).
+    pub fn take(&self, r: crate::display::Rect) -> Vec<u32> {
+        let mut out = Vec::with_capacity((r.w * r.h) as usize);
+        for y in r.y..r.y + r.h as i32 {
+            for x in r.x..r.x + r.w as i32 {
+                let inside = x >= 0 && y >= 0 && x < self.width as i32 && y < self.height as i32;
+                out.push(if inside {
+                    self.pixels[(y as u32 * self.width + x as u32) as usize]
+                } else {
+                    0
+                });
+            }
+        }
+        out
+    }
+
+    /// Put back pixels taken with [`Painter::take`].
+    pub fn put(&mut self, r: crate::display::Rect, src: &[u32]) {
+        if src.len() != (r.w * r.h) as usize {
+            return;
+        }
+        let mut i = 0;
+        for y in r.y..r.y + r.h as i32 {
+            for x in r.x..r.x + r.w as i32 {
+                if x >= 0 && y >= 0 && x < self.width as i32 && y < self.height as i32 {
+                    self.pixels[(y as u32 * self.width + x as u32) as usize] = src[i];
+                }
+                i += 1;
+            }
         }
     }
 
@@ -186,6 +243,155 @@ impl Painter {
         }
     }
 
+    /// A rectangle blended over what is there (`alpha` 0..1).
+    pub fn shade_rect(&mut self, x: i32, y: i32, w: u32, h: u32, color: Color, alpha: f32) {
+        let x0 = x.max(0);
+        let y0 = y.max(0);
+        let x1 = (x + w as i32).min(self.width as i32);
+        let y1 = (y + h as i32).min(self.height as i32);
+        for py in y0..y1 {
+            for px in x0..x1 {
+                self.blend(px, py, color, alpha);
+            }
+        }
+    }
+
+    /// A filled rectangle with antialiased corners of radius `r`.
+    pub fn rounded(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, color: Color) {
+        self.rounded_alpha(x, y, w, h, r, color, 1.0);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn rounded_alpha(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        r: f32,
+        color: Color,
+        alpha: f32,
+    ) {
+        let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
+        let (x0, y0) = (x.floor() as i32, y.floor() as i32);
+        let (x1, y1) = ((x + w).ceil() as i32, (y + h).ceil() as i32);
+        for py in y0.max(0)..y1.min(self.height as i32) {
+            for px in x0.max(0)..x1.min(self.width as i32) {
+                let c = rounded_coverage(px as f32 + 0.5, py as f32 + 0.5, x, y, w, h, r);
+                if c > 0.0 {
+                    self.blend(px, py, color, c * alpha);
+                }
+            }
+        }
+    }
+
+    /// A one pixel outline of a rounded rectangle.
+    pub fn rounded_stroke(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, color: Color) {
+        let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
+        let (x0, y0) = (x.floor() as i32, y.floor() as i32);
+        let (x1, y1) = ((x + w).ceil() as i32, (y + h).ceil() as i32);
+        for py in y0.max(0)..y1.min(self.height as i32) {
+            let inner_row = py > y0 + r.ceil() as i32 + 1 && py < y1 - r.ceil() as i32 - 2;
+            for px in x0.max(0)..x1.min(self.width as i32) {
+                if inner_row && px > x0 + 1 && px < x1 - 2 {
+                    continue;
+                }
+                let (cx, cy) = (px as f32 + 0.5, py as f32 + 0.5);
+                let outer = rounded_coverage(cx, cy, x, y, w, h, r);
+                let inner = rounded_coverage(
+                    cx,
+                    cy,
+                    x + 1.0,
+                    y + 1.0,
+                    w - 2.0,
+                    h - 2.0,
+                    (r - 1.0).max(0.0),
+                );
+                let c = (outer - inner).clamp(0.0, 1.0);
+                if c > 0.0 {
+                    self.blend(px, py, color, c);
+                }
+            }
+        }
+    }
+
+    /// An antialiased line of thickness `t` with round ends.
+    #[allow(clippy::too_many_arguments)]
+    pub fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, t: f32, color: Color) {
+        let reach = t / 2.0 + 1.0;
+        let (bx0, bx1) = (x0.min(x1) - reach, x0.max(x1) + reach);
+        let (by0, by1) = (y0.min(y1) - reach, y0.max(y1) + reach);
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        let len2 = (dx * dx + dy * dy).max(1e-6);
+        for py in by0.floor() as i32..=by1.ceil() as i32 {
+            for px in bx0.floor() as i32..=bx1.ceil() as i32 {
+                let (cx, cy) = (px as f32 + 0.5, py as f32 + 0.5);
+                let k = (((cx - x0) * dx + (cy - y0) * dy) / len2).clamp(0.0, 1.0);
+                let (ex, ey) = (cx - (x0 + k * dx), cy - (y0 + k * dy));
+                let d = (ex * ex + ey * ey).sqrt();
+                let c = (t / 2.0 - d + 0.5).clamp(0.0, 1.0);
+                if c > 0.0 {
+                    self.blend(px, py, color, c);
+                }
+            }
+        }
+    }
+
+    /// An antialiased filled circle.
+    pub fn disc(&mut self, cx: f32, cy: f32, r: f32, color: Color) {
+        for py in (cy - r - 1.0).floor() as i32..=(cy + r + 1.0).ceil() as i32 {
+            for px in (cx - r - 1.0).floor() as i32..=(cx + r + 1.0).ceil() as i32 {
+                let (dx, dy) = (px as f32 + 0.5 - cx, py as f32 + 0.5 - cy);
+                let c = (r - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0);
+                if c > 0.0 {
+                    self.blend(px, py, color, c);
+                }
+            }
+        }
+    }
+
+    /// Text in the built-in retro font: each font pixel is a `px` square
+    /// (`fill` < 1 leaves a gap, like LCD dots); `dim` paints the unlit
+    /// dots. Returns the width drawn.
+    #[allow(clippy::too_many_arguments)]
+    pub fn retro(
+        &mut self,
+        x: f32,
+        y: f32,
+        px: f32,
+        fill: f32,
+        color: Color,
+        dim: Option<Color>,
+        text: &str,
+    ) -> f32 {
+        let dot = (px * fill).max(1.0);
+        let mut pen = x;
+        for ch in text.chars() {
+            let g = crate::retro::glyph(ch);
+            for (row, bits) in g.iter().enumerate().take(7) {
+                for col in 0..8 {
+                    let on = bits & (0x80 >> col) != 0;
+                    let c = if on { Some(color) } else { dim };
+                    if let Some(c) = c {
+                        let (dx, dy) = (pen + col as f32 * px, y + row as f32 * px);
+                        let (ix, iy) = (dx.round() as i32, dy.round() as i32);
+                        let (ex, ey) = ((dx + dot).round() as i32, (dy + dot).round() as i32);
+                        self.fill(ix, iy, (ex - ix).max(1) as u32, (ey - iy).max(1) as u32, c);
+                    }
+                }
+            }
+            pen += 8.0 * px;
+        }
+        pen - x
+    }
+
+    /// The width of `text` in the retro font at `px` per font pixel. The
+    /// last column of a glyph is blank, so it is left out.
+    pub fn retro_width(px: f32, text: &str) -> f32 {
+        let n = text.chars().count() as f32;
+        (n * 8.0 - 1.0).max(0.0) * px
+    }
+
     pub fn border(&mut self, x: i32, y: i32, w: u32, h: u32, color: Color) {
         self.fill(x, y, w, 1, color);
         self.fill(x, y.saturating_add(h as i32 - 1), w, 1, color);
@@ -283,7 +489,7 @@ impl Painter {
         );
     }
 
-    fn blend(&mut self, x: i32, y: i32, color: Color, coverage: f32) {
+    pub fn blend(&mut self, x: i32, y: i32, color: Color, coverage: f32) {
         if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
             return;
         }

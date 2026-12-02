@@ -1,8 +1,15 @@
 mod ascii;
+mod chrome;
+mod deck;
 mod display;
 mod greetd;
+mod looks;
+#[cfg(test)]
+mod looks_tests;
 mod paint;
 mod power;
+mod retro;
+mod studio;
 mod theme;
 mod users;
 
@@ -158,11 +165,28 @@ struct Ui {
     powering: Option<PowerAction>,
     /// The `ascii` style's monospace proportions; `None` is the classic look.
     ascii: Option<ascii::Metrics>,
+    /// The look being drawn: the requested one, or `ascii` when that one
+    /// does not fit the monitor or failed.
+    style: Style,
+    /// A preview in a window: no greetd, no power actions, no keyboard or
+    /// focus changes in the user's session.
+    preview: bool,
+    /// A wallpaper is drawn under the look.
+    wallpaper: bool,
+    /// Set when a look failed while drawing: the caller rebuilds the scene
+    /// in `ascii`.
+    fell_back: bool,
+    /// A look failed: stay on ascii for the rest of this run.
+    broken: bool,
+    /// Tests: make the new looks fail on purpose.
+    #[cfg(test)]
+    fault: bool,
 }
 
 impl Ui {
     fn new(theme: Theme, layouts: Vec<String>, layout: String, username: String) -> Self {
         let now = Local::now();
+        let theme_style = theme.style;
         let focus = if username.is_empty() {
             Field::Username
         } else {
@@ -194,6 +218,13 @@ impl Ui {
             choice: Choice::Cancel,
             powering: None,
             ascii: None,
+            style: theme_style,
+            preview: false,
+            wallpaper: false,
+            fell_back: false,
+            broken: false,
+            #[cfg(test)]
+            fault: false,
         }
     }
 
@@ -276,7 +307,18 @@ impl Ui {
         self.detail.clear();
     }
 
+    /// Where everything goes for the current style on a `width` x
+    /// `height` form monitor. A new look that does not fit is laid out as
+    /// the ascii look (see `looks::fits`).
     fn layout(&self, width: u32, height: u32) -> Layout {
+        match self.style {
+            Style::Ascii | Style::Classic => self.layout_classic(width, height),
+            style => looks::layout(self, style, width, height)
+                .unwrap_or_else(|| self.layout_classic(width, height)),
+        }
+    }
+
+    fn layout_classic(&self, width: u32, height: u32) -> Layout {
         let scale = scale_for(height);
         let column_w = (420.0 * scale).min(width as f32 - 64.0).max(280.0);
         let field_h = 44.0 * scale;
@@ -333,7 +375,14 @@ impl Ui {
         let pass_label = user_y + field_h + 22.0 * scale;
         let pass_y = pass_label + 10.0 * scale;
         let button_y = pass_y + field_h + 30.0 * scale;
+        let message_y = (button_y as i32 + (46.0 * scale) as i32 + 28) as f32;
         Layout {
+            button: (left, button_y, column_w, 46.0 * scale),
+            message: (width as f32 / 2.0, message_y),
+            language: classic_language_rect(width, height),
+            power_off: classic_power_rect(width, height, PowerAction::PowerOff),
+            reboot: classic_power_rect(width, height, PowerAction::Reboot),
+            look: looks::Geom::Plain,
             banner: banner.map(|(spot, _)| spot),
             banner_top: top,
             scale,
@@ -361,7 +410,44 @@ impl Ui {
         }
     }
 
-    fn draw(&mut self, painter: &mut Painter, fonts: &Fonts, backdrop: Option<&[u32]>) {
+    /// Draw the form monitor. `base` is a new look's static layer (see
+    /// `looks`), `backdrop` the darkened wallpaper.
+    fn draw(
+        &mut self,
+        painter: &mut Painter,
+        fonts: &Fonts,
+        backdrop: Option<&[u32]>,
+        base: Option<&[u32]>,
+    ) {
+        if looks::is_new(self.style) {
+            let l = self.layout(painter.width(), painter.height());
+            if l.look != looks::Geom::Plain {
+                painter.clear_with(base, self.theme.background);
+                let ui: &Ui = self;
+                #[cfg(test)]
+                let fault = ui.fault;
+                #[cfg(not(test))]
+                let fault = false;
+                let ok = looks::guarded(self.style.name(), || {
+                    if fault {
+                        panic!("test fault");
+                    }
+                    looks::draw(ui, painter, fonts, &l);
+                });
+                if ok.is_some() {
+                    return;
+                }
+                self.broken = true;
+            }
+            // Did not fit or failed: fall back to ascii (the scene is
+            // rebuilt by the caller) and draw the plain form right now.
+            self.style = Style::Ascii;
+            self.fell_back = true;
+        }
+        self.draw_classic(painter, fonts, backdrop);
+    }
+
+    fn draw_classic(&mut self, painter: &mut Painter, fonts: &Fonts, backdrop: Option<&[u32]>) {
         let t = self.theme.clone();
         let w = painter.width();
         let h = painter.height();
@@ -727,11 +813,7 @@ impl Ui {
     }
 
     fn language_rect(&self, width: u32, height: u32) -> (i32, i32, i32, i32) {
-        let scale = scale_for(height);
-        let x = (16.0 * scale) as i32;
-        let y = height as i32 - (54.0 * scale) as i32;
-        let w = ((300.0 * scale) as i32).min(width as i32 - x);
-        (x, y, w, (30.0 * scale) as i32)
+        self.layout(width, height).language
     }
 
     fn language_label(&self) -> String {
@@ -753,7 +835,8 @@ impl Ui {
             .position(|layout| layout == &self.layout)
             .unwrap_or(0);
         let next = self.layouts[(current + 1) % self.layouts.len()].clone();
-        if apply_layout(&next) {
+        // A preview shows the switch but leaves the session's keyboard alone.
+        if self.preview || apply_layout(&next) {
             self.layout = next;
             self.notice = format!("Keyboard layout: {}", self.layout.to_uppercase());
             self.error.clear();
@@ -771,18 +854,10 @@ impl Ui {
     }
 
     fn power_rect(&self, width: u32, height: u32, action: PowerAction) -> (i32, i32, i32, i32) {
-        let scale = scale_for(height);
-        let off_w = (100.0 * scale) as i32;
-        let restart_w = (90.0 * scale) as i32;
-        let gap = (12.0 * scale) as i32;
-        let right = width as i32 - (20.0 * scale) as i32;
-        let reboot_x = right - restart_w;
-        let off_x = reboot_x - gap - off_w;
-        let y = height as i32 - (52.0 * scale) as i32;
-        let h = (28.0 * scale) as i32;
+        let l = self.layout(width, height);
         match action {
-            PowerAction::PowerOff => (off_x, y, off_w, h),
-            PowerAction::Reboot => (reboot_x, y, restart_w, h),
+            PowerAction::PowerOff => l.power_off,
+            PowerAction::Reboot => l.reboot,
         }
     }
 
@@ -809,11 +884,8 @@ impl Ui {
     }
 
     fn hit_button(&self, width: u32, height: u32, pos: (f64, f64)) -> bool {
-        let l = self.layout(width, height);
-        pos.0 >= l.left as f64
-            && pos.0 <= (l.left + l.column_w) as f64
-            && pos.1 >= l.button_y as f64
-            && pos.1 <= (l.button_y + l.button_h) as f64
+        let (x, y, w, h) = self.layout(width, height).button;
+        pos.0 >= x as f64 && pos.0 <= (x + w) as f64 && pos.1 >= y as f64 && pos.1 <= (y + h) as f64
     }
 
     fn open_power_dialog(&mut self, action: PowerAction) {
@@ -845,6 +917,30 @@ impl Ui {
             }
             AuthOutcome::Success => {}
         }
+    }
+}
+
+fn classic_language_rect(width: u32, height: u32) -> (i32, i32, i32, i32) {
+    let scale = scale_for(height);
+    let x = (16.0 * scale) as i32;
+    let y = height as i32 - (54.0 * scale) as i32;
+    let w = ((300.0 * scale) as i32).min(width as i32 - x);
+    (x, y, w, (30.0 * scale) as i32)
+}
+
+fn classic_power_rect(width: u32, height: u32, action: PowerAction) -> (i32, i32, i32, i32) {
+    let scale = scale_for(height);
+    let off_w = (100.0 * scale) as i32;
+    let restart_w = (90.0 * scale) as i32;
+    let gap = (12.0 * scale) as i32;
+    let right = width as i32 - (20.0 * scale) as i32;
+    let reboot_x = right - restart_w;
+    let off_x = reboot_x - gap - off_w;
+    let y = height as i32 - (52.0 * scale) as i32;
+    let h = (28.0 * scale) as i32;
+    match action {
+        PowerAction::PowerOff => (off_x, y, off_w, h),
+        PowerAction::Reboot => (reboot_x, y, restart_w, h),
     }
 }
 
@@ -929,6 +1025,15 @@ struct Layout {
     pass_y: f32,
     button_y: f32,
     button_h: f32,
+    /// The sign-in button: x, y, width, height.
+    button: (f32, f32, f32, f32),
+    /// Centre and baseline of the error / notice lines.
+    message: (f32, f32),
+    language: (i32, i32, i32, i32),
+    power_off: (i32, i32, i32, i32),
+    reboot: (i32, i32, i32, i32),
+    /// Where a look's own parts go (logo, panel, card).
+    look: looks::Geom,
 }
 
 /// The full window contents: every monitor's background, with the login
@@ -937,6 +1042,8 @@ struct Scene {
     screen: Screen,
     frame: Vec<u32>,
     form_backdrop: Option<Vec<u32>>,
+    /// A new look's static layer for the form monitor.
+    form_base: Option<Vec<u32>>,
     /// The whole frame must be presented (not only the form) next time.
     full: bool,
 }
@@ -959,6 +1066,7 @@ impl Scene {
             screen,
             frame,
             form_backdrop,
+            form_base: None,
             full: true,
         }
     }
@@ -1032,15 +1140,183 @@ fn lay_out_ascii(ascii: &mut Ascii, scene: &mut Scene, ui: &Ui) {
     scene.full = true;
 }
 
+/// The live state of the looks: the ascii banners and the chrome logo.
+struct Looks {
+    ascii: Ascii,
+    chrome: chrome::Anim,
+}
+
+impl Looks {
+    /// When the current look next animates: the ascii typing, or the
+    /// chrome intro and glint. `None` for a still look.
+    fn deadline(&self, ui: &Ui) -> Option<std::time::Instant> {
+        match ui.style {
+            Style::Ascii => Some(self.ascii.deadline()),
+            Style::Chrome => self.chrome.deadline(),
+            _ => None,
+        }
+    }
+}
+
+/// Present one rectangle of the form monitor (monitor local).
+fn present_form_rect(
+    scene: &Scene,
+    painter: &Painter,
+    surface: &mut softbuffer::Surface<Rc<winit::window::Window>, Rc<winit::window::Window>>,
+    window: &winit::window::Window,
+    r: Rect,
+) {
+    let form = scene.screen.form;
+    let sw = scene.screen.width as usize;
+    let Ok(mut buffer) = surface.buffer_mut() else {
+        return;
+    };
+    if scene.full || buffer.age() == 0 || buffer.len() != scene.frame.len() {
+        window.request_redraw();
+        return;
+    }
+    let x0 = r.x.max(0) as u32;
+    let y0 = r.y.max(0) as u32;
+    let x1 = (r.x + r.w as i32).min(form.w as i32).max(0) as u32;
+    let y1 = (r.y + r.h as i32).min(form.h as i32).max(0) as u32;
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    for y in y0..y1 {
+        let s = (y * form.w + x0) as usize;
+        let d = (form.y as usize + y as usize) * sw + form.x as usize + x0 as usize;
+        let n = (x1 - x0) as usize;
+        if let (Some(src), Some(dst)) = (painter.pixels().get(s..s + n), buffer.get_mut(d..d + n)) {
+            dst.copy_from_slice(src);
+        }
+    }
+    let rect = softbuffer::Rect {
+        x: form.x as u32 + x0,
+        y: form.y as u32 + y0,
+        width: NonZeroU32::new(x1 - x0).unwrap(),
+        height: NonZeroU32::new(y1 - y0).unwrap(),
+    };
+    let _ = buffer.present_with_damage(&[rect]);
+}
+
+const USAGE: &str = "Usage: nirulogin [--preview [--size WxH]] [--style NAME]
+       nirulogin --version | --help
+
+NIRULOGIN is normally started by greetd.
+  --preview      show the login screen in a window, without greetd: signing
+                 in, power actions and keyboard layout changes are disabled
+  --size WxH     the preview window size (default 1280x800)
+  --style NAME   ascii, classic, chrome, deck or studio (an unknown name is
+                 ascii); overrides /etc/nirulogin/theme.toml";
+
+/// The command line.
+#[derive(Debug, Default, PartialEq)]
+struct Options {
+    version: bool,
+    help: bool,
+    preview: bool,
+    style: Option<Style>,
+    size: (u32, u32),
+}
+
+impl Options {
+    fn parse(args: &[String]) -> Result<Self, String> {
+        let mut o = Options {
+            size: (1280, 800),
+            ..Options::default()
+        };
+        let mut it = args.iter();
+        while let Some(arg) = it.next() {
+            match arg.as_str() {
+                "--version" => o.version = true,
+                "--help" | "-h" => o.help = true,
+                "--preview" => o.preview = true,
+                "--style" => {
+                    let name = it.next().ok_or("--style needs a name")?;
+                    o.style = Some(Style::parse(name).unwrap_or_else(|| {
+                        eprintln!("nirulogin: unknown style {name:?}; using ascii");
+                        Style::Ascii
+                    }));
+                }
+                "--size" => {
+                    let value = it.next().ok_or("--size needs WxH")?;
+                    let (w, h) = value
+                        .split_once(['x', 'X'])
+                        .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))
+                        .filter(|(w, h)| (320..=8192).contains(w) && (240..=8192).contains(h))
+                        .ok_or_else(|| format!("bad --size {value:?}"))?;
+                    o.size = (w, h);
+                }
+                other => return Err(format!("unknown option {other:?}")),
+            }
+        }
+        Ok(o)
+    }
+}
+
+/// Build the scene for `screen` in the requested style, or in `ascii` when
+/// that style does not fit the form monitor or fails to paint.
 fn build_scene(
     screen: Screen,
-    ui: &Ui,
+    ui: &mut Ui,
     wallpaper: Option<&Image>,
-    ascii: Option<&mut Ascii>,
+    looks_state: &mut Looks,
+    fonts: &Fonts,
 ) -> Scene {
     let mut scene = Scene::build(screen, &ui.theme, wallpaper);
-    if let Some(ascii) = ascii {
-        lay_out_ascii(ascii, &mut scene, ui);
+    let form = scene.screen.form;
+    // A look that failed once stays replaced by ascii for this run; one
+    // that only did not fit gets another chance on the next monitor layout.
+    let requested = if ui.broken {
+        Style::Ascii
+    } else {
+        ui.theme.style
+    };
+    ui.style = looks::effective(ui, requested, form.w, form.h);
+    ui.fell_back = false;
+    looks_state.ascii.clear();
+    looks_state.chrome.clear();
+    if looks::is_new(ui.style) {
+        let style = ui.style;
+        let backdrop = scene.form_backdrop.clone();
+        let base = looks::guarded(style.name(), || {
+            looks::paint_base(
+                ui,
+                style,
+                form,
+                backdrop.as_deref(),
+                fonts,
+                &mut looks_state.chrome,
+            )
+        });
+        let others = looks::guarded(style.name(), || {
+            for m in scene.screen.monitors.clone() {
+                if m == form {
+                    continue;
+                }
+                let mut region = Vec::with_capacity((m.w * m.h) as usize);
+                for row in 0..m.h as usize {
+                    let d = (m.y as usize + row) * scene.screen.width as usize + m.x as usize;
+                    region.extend_from_slice(&scene.frame[d..d + m.w as usize]);
+                }
+                let mut p = Painter::from_pixels(m.w, m.h, region);
+                looks::paint_other(ui, style, &mut p, fonts, wallpaper.is_some());
+                blit(&mut scene.frame, scene.screen.width, &m, p.pixels());
+            }
+        });
+        match (base, others) {
+            (Some(base), Some(())) => scene.form_base = Some(base),
+            _ => {
+                ui.style = Style::Ascii;
+                ui.broken = true;
+                looks_state.chrome.clear();
+                scene = Scene::build(scene.screen, &ui.theme, wallpaper);
+            }
+        }
+    }
+    ui.ascii = (ui.style == Style::Ascii).then_some(looks_state.ascii.metrics);
+    if ui.style == Style::Ascii {
+        lay_out_ascii(&mut looks_state.ascii, &mut scene, ui);
     }
     scene
 }
@@ -1151,23 +1427,32 @@ fn current_screen(x11: Option<&X11>, window_size: PhysicalSize<u32>) -> Screen {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let preview = args.iter().any(|arg| arg == "--preview");
-    if args.iter().any(|arg| arg == "--version") {
+    let options = match Options::parse(&args) {
+        Ok(options) => options,
+        Err(error) => {
+            eprintln!("nirulogin: {error}");
+            eprintln!("{USAGE}");
+            std::process::exit(2);
+        }
+    };
+    if options.version {
         println!("NIRULOGIN {}", env!("CARGO_PKG_VERSION"));
         return;
     }
-    if args.iter().any(|arg| arg == "--help") {
-        println!("Usage: nirulogin [--preview]");
-        println!("NIRULOGIN is normally started by greetd.");
+    if options.help {
+        println!("{USAGE}");
         return;
     }
+    let preview = options.preview;
 
     let layouts = login_layouts();
     let layout = layouts
         .first()
         .cloned()
         .unwrap_or_else(|| DEFAULT_LAYOUT.into());
-    if !apply_layout(&layout) {
+    // A preview runs in the user's own session: it never changes the
+    // keyboard layout there.
+    if !preview && !apply_layout(&layout) {
         eprintln!("nirulogin: cannot apply keyboard layout {layout}");
     }
     let fonts = match Fonts::load() {
@@ -1177,7 +1462,10 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let theme = Theme::load();
+    let mut theme = Theme::load();
+    if let Some(style) = options.style {
+        theme.style = style;
+    }
     let wallpaper = theme.wallpaper.as_deref().and_then(theme::load_png);
     if theme.wallpaper.is_some() && wallpaper.is_none() {
         eprintln!("nirulogin: theme wallpaper is not a readable PNG; using colors only");
@@ -1190,11 +1478,20 @@ fn main() {
         }
     };
     let x11 = X11::connect();
-    let initial = x11.as_ref().and_then(|x| x.screen());
+    let initial = if preview {
+        None
+    } else {
+        x11.as_ref().and_then(|x| x.screen())
+    };
+    let title = if preview {
+        format!("NIRULOGIN preview: {}", theme.style.name())
+    } else {
+        "NIRUX Login".to_string()
+    };
     let window = match WindowBuilder::new()
-        .with_title("NIRUX Login")
-        .with_decorations(false)
-        .with_resizable(false)
+        .with_title(title)
+        .with_decorations(preview)
+        .with_resizable(preview)
         .with_visible(false)
         .build(&event_loop)
     {
@@ -1205,7 +1502,11 @@ fn main() {
         }
     };
     // Cover the whole X screen (every monitor); the form goes on one of them.
-    if let Some(screen) = &initial {
+    // A preview is an ordinary window.
+    if preview {
+        let (w, h) = options.size;
+        let _ = window.request_inner_size(PhysicalSize::new(w, h));
+    } else if let Some(screen) = &initial {
         let _ = window.request_inner_size(PhysicalSize::new(screen.width, screen.height));
         window.set_outer_position(PhysicalPosition::new(0, 0));
     } else if let Some(monitor) = window
@@ -1219,7 +1520,8 @@ fn main() {
         ));
     }
     window.set_visible(true);
-    let xid = window_id(&window);
+    // The greeter keeps the keyboard focus; a preview never takes it.
+    let xid = if preview { None } else { window_id(&window) };
     if let (Some(x), Some(id)) = (&x11, xid) {
         x.keep_focus(id);
     }
@@ -1248,29 +1550,39 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let mut ascii = (theme.style == Style::Ascii).then(|| {
-        Ascii::new(
+    // The ascii look is always ready: it is the fallback of every look.
+    let mut lk = Looks {
+        ascii: Ascii::new(
             fonts.mono.clone(),
             ascii::Colours {
                 accent: ascii::banner_colour(theme.accent, theme.foreground, theme.background),
                 foreground: theme.foreground,
                 muted: theme.muted,
             },
-        )
-    });
-    let username = users::prefill_username();
+        ),
+        chrome: chrome::Anim::new(),
+    };
+    let username = if preview {
+        std::env::var("NIRULOGIN_USER")
+            .or_else(|_| std::env::var("USER"))
+            .unwrap_or_default()
+    } else {
+        users::prefill_username()
+    };
     let mut ui = Ui::new(theme, layouts, layout, username);
-    ui.ascii = ascii.as_ref().map(|a| a.metrics);
+    ui.preview = preview;
+    ui.wallpaper = wallpaper.is_some();
     let mut scene = build_scene(
         current_screen(x11.as_ref(), window.inner_size()),
-        &ui,
+        &mut ui,
         wallpaper.as_ref(),
-        ascii.as_mut(),
+        &mut lk,
+        &fonts,
     );
     let mut painter = Painter::new(scene.screen.form.w, scene.screen.form.h);
     ui.caps_lock = x11.as_ref().map(|x| x.caps_lock()).unwrap_or(false);
     let mut next_tick = Instant::now() + Duration::from_millis(500);
-    let mut ascii_due = ascii.as_ref().map(|a| a.deadline());
+    let mut ascii_due = lk.deadline(&ui);
     let wake = |tick: Instant, due: Option<Instant>| due.map_or(tick, |d| d.min(tick));
     let mut exit_after_draw = false;
     let mut reply_tx: Option<Sender<Zeroizing<String>>> = None;
@@ -1286,10 +1598,12 @@ fn main() {
                 WindowEvent::Resized(_) => {
                     scene = build_scene(
                         current_screen(x11.as_ref(), window.inner_size()),
-                        &ui,
+                        &mut ui,
                         wallpaper.as_ref(),
-                        ascii.as_mut(),
+                        &mut lk,
+                        &fonts,
                     );
+                    ascii_due = lk.deadline(&ui);
                     window.request_redraw();
                 }
                 WindowEvent::Focused(true) => {
@@ -1446,10 +1760,12 @@ fn main() {
                     if (width, height) != (scene.screen.width, scene.screen.height) {
                         scene = build_scene(
                             current_screen(x11.as_ref(), size),
-                            &ui,
+                            &mut ui,
                             wallpaper.as_ref(),
-                            ascii.as_mut(),
+                            &mut lk,
+                            &fonts,
                         );
+                        ascii_due = lk.deadline(&ui);
                     }
                     let form = scene.screen.form;
                     if (form.w, form.h) != (painter.width(), painter.height()) {
@@ -1464,8 +1780,29 @@ fn main() {
                     {
                         return;
                     }
-                    ui.draw(&mut painter, &fonts, scene.form_backdrop.as_deref());
-                    if let Some(a) = ascii.as_mut() {
+                    ui.draw(
+                        &mut painter,
+                        &fonts,
+                        scene.form_backdrop.as_deref(),
+                        scene.form_base.as_deref(),
+                    );
+                    if ui.fell_back {
+                        scene = build_scene(
+                            current_screen(x11.as_ref(), size),
+                            &mut ui,
+                            wallpaper.as_ref(),
+                            &mut lk,
+                            &fonts,
+                        );
+                        ascii_due = lk.deadline(&ui);
+                        window.request_redraw();
+                        return;
+                    }
+                    if ui.pending_power.is_none() {
+                        lk.chrome.paint_current(&mut painter);
+                    }
+                    {
+                        let a = &mut lk.ascii;
                         for index in 0..a.banners.len() {
                             if a.banners[index].area == form {
                                 a.paint(
@@ -1570,17 +1907,23 @@ fn main() {
                         }
                     }
                     UserEvent::ScreenChanged => {
-                        if let Some(screen) = x11.as_ref().and_then(|x| x.screen()) {
-                            let _ = window
-                                .request_inner_size(PhysicalSize::new(screen.width, screen.height));
-                            window.set_outer_position(PhysicalPosition::new(0, 0));
+                        if !ui.preview {
+                            if let Some(screen) = x11.as_ref().and_then(|x| x.screen()) {
+                                let _ = window.request_inner_size(PhysicalSize::new(
+                                    screen.width,
+                                    screen.height,
+                                ));
+                                window.set_outer_position(PhysicalPosition::new(0, 0));
+                            }
                         }
                         scene = build_scene(
                             current_screen(x11.as_ref(), window.inner_size()),
-                            &ui,
+                            &mut ui,
                             wallpaper.as_ref(),
-                            ascii.as_mut(),
+                            &mut lk,
+                            &fonts,
                         );
+                        ascii_due = lk.deadline(&ui);
                     }
                 }
                 window.request_redraw();
@@ -1600,17 +1943,25 @@ fn main() {
                         window.request_redraw();
                     }
                 }
-                if let (Some(a), Some(due)) = (ascii.as_mut(), ascii_due) {
+                if let Some(due) = ascii_due {
                     if now >= due {
-                        tick_ascii(
-                            a,
-                            &mut scene,
-                            &mut painter,
-                            &mut surface,
-                            &window,
-                            ui.pending_power.is_some(),
-                        );
-                        ascii_due = Some(a.deadline());
+                        if ui.style == Style::Ascii {
+                            tick_ascii(
+                                &mut lk.ascii,
+                                &mut scene,
+                                &mut painter,
+                                &mut surface,
+                                &window,
+                                ui.pending_power.is_some(),
+                            );
+                        } else if ui.pending_power.is_none()
+                            && (painter.width(), painter.height()) == (form.w, form.h)
+                        {
+                            if let Some(r) = lk.chrome.tick(&mut painter) {
+                                present_form_rect(&scene, &painter, &mut surface, &window, r);
+                            }
+                        }
+                        ascii_due = lk.deadline(&ui);
                     }
                 }
                 elwt.set_control_flow(ControlFlow::WaitUntil(wake(next_tick, ascii_due)));
@@ -1621,7 +1972,29 @@ fn main() {
 }
 
 fn start_power(ui: &mut Ui, action: PowerAction, proxy: &EventLoopProxy<UserEvent>) {
+    if !begin_power(ui, action) {
+        return;
+    }
+    let proxy = proxy.clone();
+    thread::spawn(move || {
+        let result = power::run(action);
+        let _ = proxy.send_event(UserEvent::Power(action, result));
+    });
+}
+
+/// Close the dialog and say what happens. False in a preview, which never
+/// powers anything off.
+fn begin_power(ui: &mut Ui, action: PowerAction) -> bool {
     ui.pending_power = None;
+    if ui.preview {
+        ui.error.clear();
+        ui.detail.clear();
+        ui.notice = match action {
+            PowerAction::PowerOff => "Preview: Power off is disabled".into(),
+            PowerAction::Reboot => "Preview: Restart is disabled".into(),
+        };
+        return false;
+    }
     ui.powering = Some(action);
     ui.error.clear();
     ui.detail.clear();
@@ -1629,11 +2002,7 @@ fn start_power(ui: &mut Ui, action: PowerAction, proxy: &EventLoopProxy<UserEven
         PowerAction::PowerOff => "Powering off…".into(),
         PowerAction::Reboot => "Restarting…".into(),
     };
-    let proxy = proxy.clone();
-    thread::spawn(move || {
-        let result = power::run(action);
-        let _ = proxy.send_event(UserEvent::Power(action, result));
-    });
+    true
 }
 
 fn session_paths(username: &str) -> (String, String) {
@@ -1662,6 +2031,15 @@ fn submit(
     proxy: &EventLoopProxy<UserEvent>,
     reply_tx: &mut Option<Sender<Zeroizing<String>>>,
 ) {
+    // A preview never talks to greetd: nothing below this line runs.
+    if preview {
+        ui.clear_password();
+        ui.error = "Preview mode: authentication is disabled".into();
+        ui.detail.clear();
+        ui.set_focus(Field::Password);
+        window.request_redraw();
+        return;
+    }
     if ui.pam_prompt.is_some() {
         // Moved into the channel as Zeroizing: the auth thread wipes it after
         // it has been written to greetd.
@@ -1698,12 +2076,6 @@ fn submit(
         ui.error = "Enter your password".into();
         ui.detail.clear();
         ui.set_focus(Field::Password);
-        window.request_redraw();
-        return;
-    }
-    if preview {
-        ui.error = "Preview mode: authentication is disabled".into();
-        ui.detail.clear();
         window.request_redraw();
         return;
     }
@@ -1931,13 +2303,17 @@ mod tests {
             pixels: vec![0x405070, 0x705040, 0x507040, 0x404040],
         };
         let mut u = Ui::new(theme, vec!["se".into()], "se".into(), "alice".into());
-        u.ascii = Some(a.metrics);
-        let scene = build_scene(screen, &u, Some(&wallpaper), Some(&mut a));
+        let mut lk = Looks {
+            ascii: a,
+            chrome: chrome::Anim::new(),
+        };
+        let scene = build_scene(screen, &mut u, Some(&wallpaper), &mut lk, &fonts);
+        let a = &mut lk.ascii;
         assert_eq!(a.banners.len(), 2);
         let form = scene.screen.form;
         assert_eq!(form, right);
         let mut painter = Painter::new(form.w, form.h);
-        u.draw(&mut painter, &fonts, scene.form_backdrop.as_deref());
+        u.draw(&mut painter, &fonts, scene.form_backdrop.as_deref(), None);
         let index = a.banners.iter().position(|b| b.area == form).unwrap();
         a.paint(
             index,
