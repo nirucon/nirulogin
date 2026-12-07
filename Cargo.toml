@@ -1,14 +1,17 @@
 [package]
 name = "nirulogin"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 rust-version = "1.85"
 license = "MIT"
 description = "Minimal NIRUX X11 login greeter for greetd"
 
 [dependencies]
-ab_glyph = "0.2"
 libc = "0.2"
+# The theme and text layers of the suite: the palette syntax and NIRU Noir,
+# fonts memory-mapped and glyph masks cached. Without the TOML parser
+# (`default-features = false`): the greeter reads its own flat theme file.
+nirukit = { git = "https://github.com/nirucon/nirukit", tag = "v0.4.0", default-features = false }
 png = "0.17"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 raw-window-handle = "0.6"

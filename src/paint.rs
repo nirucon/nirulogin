@@ -1,6 +1,8 @@
 use crate::theme::Color;
-use ab_glyph::{point, Font, FontArc, Glyph, PxScale, ScaleFont};
+use nirukit::text::Text;
+use std::cell::RefCell;
 use std::path::Path;
+use std::rc::Rc;
 
 pub struct Painter {
     width: u32,
@@ -8,12 +10,24 @@ pub struct Painter {
     pixels: Vec<u32>,
 }
 
+/// One font of the greeter: NIRUKIT's text (the file memory-mapped, glyph
+/// masks cached) without a symbol fallback, so the greeter never starts
+/// `fc-match` and draws only the fonts below. Cloning shares it.
+#[derive(Clone)]
+pub struct Font(Rc<RefCell<Text>>);
+
+impl Font {
+    pub fn text(&self) -> std::cell::RefMut<'_, Text> {
+        self.0.borrow_mut()
+    }
+}
+
 pub struct Fonts {
-    pub regular: FontArc,
-    pub bold: FontArc,
+    pub regular: Font,
+    pub bold: Font,
     /// Monospace, for the `ascii` style's banner (the regular font when no
     /// monospace font is installed).
-    pub mono: FontArc,
+    pub mono: Font,
 }
 
 impl Fonts {
@@ -44,11 +58,11 @@ impl Fonts {
     }
 }
 
-fn load_first(paths: &[&str]) -> Result<FontArc, String> {
+fn load_first(paths: &[&str]) -> Result<Font, String> {
     for path in paths {
         if Path::new(path).is_file() {
-            let bytes = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
-            return FontArc::try_from_vec(bytes).map_err(|e| format!("cannot load {path}: {e}"));
+            let text = Text::new(Some(path)).map_err(|e| format!("cannot load {e}"))?;
+            return Ok(Font(Rc::new(RefCell::new(text.without_fallback()))));
         }
     }
     Err("no usable system font found".into())
@@ -399,16 +413,15 @@ impl Painter {
         self.fill(x.saturating_add(w as i32 - 1), y, 1, h, color);
     }
 
-    pub fn text_width(&self, font: &FontArc, size: f32, text: &str) -> f32 {
-        let scaled = font.as_scaled(PxScale::from(size));
-        text.chars()
-            .map(|ch| scaled.h_advance(font.glyph_id(ch)))
-            .sum()
+    pub fn text_width(&self, font: &Font, size: f32, text: &str) -> f32 {
+        let mut t = font.text();
+        let size = t.size(size);
+        text.chars().map(|ch| t.advance(ch, size)).sum()
     }
 
     pub fn text(
         &mut self,
-        font: &FontArc,
+        font: &Font,
         size: f32,
         x: f32,
         baseline: f32,
@@ -421,7 +434,7 @@ impl Painter {
     #[allow(clippy::too_many_arguments)]
     pub fn text_spaced(
         &mut self,
-        font: &FontArc,
+        font: &Font,
         size: f32,
         x: f32,
         baseline: f32,
@@ -429,32 +442,24 @@ impl Painter {
         color: Color,
         spacing: f32,
     ) {
-        let scaled = font.as_scaled(PxScale::from(size));
+        // Each glyph at its pen, to a sixteenth of a pixel each way, its
+        // mask cached by NIRUKIT.
+        let mut t = font.text();
+        let size = t.size(size);
         let mut pen = x;
+        let mut one = [0u8; 4];
         for ch in text.chars() {
-            let id = font.glyph_id(ch);
-            let glyph = Glyph {
-                id,
-                scale: PxScale::from(size),
-                position: point(pen, baseline),
-            };
-            if let Some(outline) = font.outline_glyph(glyph) {
-                let bounds = outline.px_bounds();
-                let ox = bounds.min.x as i32;
-                let oy = bounds.min.y as i32;
-                outline.draw(|gx, gy, coverage| {
-                    let px = ox + gx as i32;
-                    let py = oy + gy as i32;
-                    self.blend(px, py, color, coverage);
-                });
-            }
-            pen += scaled.h_advance(id) + spacing;
+            let s = ch.encode_utf8(&mut one);
+            t.draw_subpixel_with(pen, baseline, s, size, |px, py, a| {
+                self.blend_alpha(px, py, color, u32::from(a));
+            });
+            pen += t.advance(ch, size) + spacing;
         }
     }
 
     pub fn centered_text(
         &mut self,
-        font: &FontArc,
+        font: &Font,
         size: f32,
         center_x: f32,
         baseline: f32,
@@ -468,7 +473,7 @@ impl Painter {
     #[allow(clippy::too_many_arguments)]
     pub fn centered_spaced_text(
         &mut self,
-        font: &FontArc,
+        font: &Font,
         size: f32,
         center_x: f32,
         baseline: f32,
@@ -490,12 +495,17 @@ impl Painter {
     }
 
     pub fn blend(&mut self, x: i32, y: i32, color: Color, coverage: f32) {
+        let a = (coverage.clamp(0.0, 1.0) * 255.0).round() as u32;
+        self.blend_alpha(x, y, color, a);
+    }
+
+    /// Blend with a coverage of 0 to 255 (a glyph mask's).
+    fn blend_alpha(&mut self, x: i32, y: i32, color: Color, a: u32) {
         if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
             return;
         }
         let index = (y as u32 * self.width + x as u32) as usize;
         let dst = self.pixels[index];
-        let a = (coverage.clamp(0.0, 1.0) * 255.0).round() as u32;
         let inv = 255 - a;
         let r = ((dst >> 16) & 0xff) * inv + u32::from(color.r) * a;
         let g = ((dst >> 8) & 0xff) * inv + u32::from(color.g) * a;

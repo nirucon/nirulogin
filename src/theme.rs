@@ -97,15 +97,15 @@ impl Color {
         }
     }
 
+    /// 0xRRGGBB.
+    pub const fn from_pixel(rgb: u32) -> Self {
+        Self::new((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+    }
+
     pub fn parse(value: &str) -> Option<Self> {
-        // "#rrggbb" or bare "rrggbb" (the form NIRUX appearance.toml uses).
-        let value = value.trim();
-        let hex = value.strip_prefix('#').unwrap_or(value);
-        if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-            return None;
-        }
-        let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
-        Some(Self::new(byte(0)?, byte(2)?, byte(4)?))
+        // "#rrggbb" or bare "rrggbb" (the form NIRUX appearance.toml uses),
+        // read as NIRUWM and the other apps read it.
+        nirukit::theme::parse_hex(value).map(Self::from_pixel)
     }
 }
 
@@ -192,14 +192,19 @@ pub struct Theme {
 }
 
 impl Default for Theme {
+    /// NIRU Noir, the suite's default theme (its five base colours from
+    /// NIRUKIT, the same table NIRUWM's apps use).
     fn default() -> Self {
+        let [background, foreground, muted, border, accent] =
+            nirukit::theme::builtin_colors("niru-noir")
+                .unwrap_or([0x0f0f10, 0xe5e5e5, 0xa8a8a8, 0x2a2a2d, 0x5a5a60]);
         Self {
-            background: Color::new(0x0f, 0x0f, 0x10),
+            background: Color::from_pixel(background),
             surface: Color::new(0x16, 0x16, 0x18),
-            foreground: Color::new(0xe5, 0xe5, 0xe5),
-            muted: Color::new(0xa8, 0xa8, 0xa8),
-            border: Color::new(0x2a, 0x2a, 0x2d),
-            accent: Color::new(0x5a, 0x5a, 0x60),
+            foreground: Color::from_pixel(foreground),
+            muted: Color::from_pixel(muted),
+            border: Color::from_pixel(border),
+            accent: Color::from_pixel(accent),
             error: Color::new(0xd7, 0x7a, 0x7a),
             wallpaper: None,
             dim: 0.45,

@@ -17,8 +17,8 @@
 //! character while typing, the cursor's cell when it blinks).
 
 use crate::display::Rect;
+use crate::paint::Font;
 use crate::theme::{contrast, Color};
-use ab_glyph::{point, Font, FontArc, Glyph, PxScale, ScaleFont};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -201,12 +201,14 @@ pub struct Cell {
 }
 
 impl Metrics {
-    pub fn of(font: &FontArc) -> Self {
-        let s = font.as_scaled(PxScale::from(100.0));
+    pub fn of(font: &Font) -> Self {
+        let mut t = font.text();
+        let s = t.size(100.0);
+        let (ascent, descent, line_gap) = t.v_metrics(s);
         Self {
-            advance: s.h_advance(font.glyph_id('#')) / 100.0,
-            line: (s.ascent() - s.descent() + s.line_gap()) / 100.0,
-            ascent: s.ascent() / 100.0,
+            advance: t.advance('#', s) / 100.0,
+            line: (ascent - descent + line_gap) / 100.0,
+            ascent: ascent / 100.0,
         }
     }
 
@@ -269,38 +271,28 @@ struct Glyphs {
 }
 
 impl Glyphs {
-    fn new(font: &FontArc, m: &Metrics, size: f32) -> Self {
+    fn new(font: &Font, m: &Metrics, size: f32) -> Self {
         let cell = m.cell(size);
         let mut masks = HashMap::new();
+        let mut t = font.text();
+        let px = t.size(size);
         for ch in std::iter::once('#').chain(TAGLINE.chars()) {
             if ch == ' ' || masks.contains_key(&ch) {
                 continue;
             }
-            let glyph = Glyph {
-                id: font.glyph_id(ch),
-                scale: PxScale::from(size),
-                position: point(0.0, cell.ascent as f32),
-            };
-            let Some(outline) = font.outline_glyph(glyph) else {
+            // NIRUKIT's mask is placed from the pen on the baseline; the
+            // cell's baseline is `ascent` below its top.
+            let Some(g) = t.glyph(ch, px) else {
                 continue;
             };
-            let b = outline.px_bounds();
-            let (w, h) = (b.width() as usize, b.height() as usize);
-            let mut alpha = vec![0u8; w * h];
-            outline.draw(|x, y, c| {
-                let (x, y) = (x as usize, y as usize);
-                if x < w && y < h {
-                    alpha[y * w + x] = (c.clamp(0.0, 1.0) * 255.0).round() as u8;
-                }
-            });
             masks.insert(
                 ch,
                 Mask {
-                    dx: b.min.x as i32,
-                    dy: b.min.y as i32,
-                    w,
-                    h,
-                    alpha,
+                    dx: g.x,
+                    dy: g.y + cell.ascent,
+                    w: g.w as usize,
+                    h: g.h as usize,
+                    alpha: g.coverage.to_vec(),
                 },
             );
         }
@@ -392,7 +384,7 @@ pub struct Banner {
 /// The banners on every monitor and the typing clock.
 pub struct Ascii {
     /// `None` only in tests, which fill the glyph cache themselves.
-    font: Option<FontArc>,
+    font: Option<Font>,
     pub metrics: Metrics,
     started: Instant,
     glyphs: HashMap<u32, Glyphs>,
@@ -401,7 +393,7 @@ pub struct Ascii {
 }
 
 impl Ascii {
-    pub fn new(font: FontArc, colours: Colours) -> Self {
+    pub fn new(font: Font, colours: Colours) -> Self {
         let metrics = Metrics::of(&font);
         Self {
             font: Some(font),
