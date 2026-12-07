@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0 (unreleased)
+## 0.5.0 (2026-12-07)
 
 - **Built on NIRUKIT's theme and text layers.** The colour syntax and NIRU
   Noir's five base colours (the built-in palette) are `nirukit::theme`'s;
