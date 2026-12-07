@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased (p5-kit2): 0.6.0
+
+Needs NIRUKIT 0.6.0.
+
+- **F1 shows the keys.** A help overlay over the sign-in form, drawn by
+  NIRUKIT from the greeter's own key table (`src/keymap.rs`) in the
+  greeter's colours. While it is up it takes every key (nothing is typed,
+  cleared or started underneath); `Esc`, `F1`, `?`, `q` or a click outside
+  closes it.
+- Of the suite's other standard keys none applies here, on purpose:
+  every typed character belongs to the username or the password, so `?`
+  and `/` keep typing, `Esc` keeps clearing the password (or cancelling an
+  extra PAM question), and `Ctrl+Q` and `Ctrl+W` do nothing: the greeter
+  cannot be quit or closed. Every existing key works as before.
+  Authentication, greetd, the session start and the keyboard focus are
+  unchanged.
+- **HiDPI.** The looks that size themselves from the screen height grow
+  with the suite's scale (`nirukit::look`): `NIRU_UI_SCALE` (0.75 to 2.5),
+  else `ui_scale` in `~/.config/niruwm/appearance.toml`, else `Xft.dpi` /
+  96. A greeter's X server normally sets none of them, and at scale 1
+  nothing changes.
+- The power timeout error reads the suite's way ("Could not power off: no
+  answer within 10 s"; the text is the same).
+- `tests/xvfb.sh`: the help in every look (a screenshot), keys taken while
+  it is up, `?` typed into the password; `NIRULOGIN_DISPLAY_BASE` picks the
+  Xvfb displays.
+
 ## 0.5.0 (2026-12-07)
 
 - **Built on NIRUKIT's theme and text layers.** The colour syntax and NIRU

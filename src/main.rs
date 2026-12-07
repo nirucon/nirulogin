@@ -3,6 +3,7 @@ mod chrome;
 mod deck;
 mod display;
 mod greetd;
+mod keymap;
 mod looks;
 #[cfg(test)]
 mod looks_tests;
@@ -178,6 +179,8 @@ struct Ui {
     fell_back: bool,
     /// A look failed: stay on ascii for the rest of this run.
     broken: bool,
+    /// The key help (F1), drawn over the form from `keymap::table`.
+    help: nirukit::keys::Help,
     /// Tests: make the new looks fail on purpose.
     #[cfg(test)]
     fault: bool,
@@ -223,6 +226,7 @@ impl Ui {
             wallpaper: false,
             fell_back: false,
             broken: false,
+            help: nirukit::keys::Help::default(),
             #[cfg(test)]
             fault: false,
         }
@@ -945,7 +949,9 @@ fn classic_power_rect(width: u32, height: u32, action: PowerAction) -> (i32, i32
 }
 
 fn scale_for(height: u32) -> f32 {
-    (height as f32 / 1200.0).clamp(0.72, 1.15)
+    // HiDPI on top (NIRU_UI_SCALE, ui_scale or Xft.dpi, as every NIRUKIT
+    // app): 1 unless one of them asks, and then nothing changes.
+    (height as f32 / 1200.0).clamp(0.72, 1.15) * nirukit::look::scale()
 }
 
 fn inside(rect: (i32, i32, i32, i32), pos: (f64, f64)) -> bool {
@@ -1478,6 +1484,9 @@ fn main() {
         }
     };
     let x11 = X11::connect();
+    if let Some(x) = &x11 {
+        x.detect_ui_scale();
+    }
     let initial = if preview {
         None
     } else {
@@ -1587,6 +1596,7 @@ fn main() {
     let mut exit_after_draw = false;
     let mut reply_tx: Option<Sender<Zeroizing<String>>> = None;
 
+    let keys = keymap::table();
     let _ = event_loop.run(move |event, elwt| {
         let _ = &context;
         elwt.set_control_flow(ControlFlow::WaitUntil(wake(next_tick, ascii_due)));
@@ -1631,6 +1641,17 @@ fn main() {
                     }
                     let (w, h) = (form.w, form.h);
                     let pos = local(ui.mouse);
+                    if ui.help.open {
+                        // A click outside the help closes it; nothing under
+                        // it is pressed.
+                        ui.help.mouse(nirukit::shell::Mouse::Press {
+                            x: pos.0 as i32,
+                            y: pos.1 as i32,
+                            button: 1,
+                        });
+                        window.request_redraw();
+                        return;
+                    }
                     if let Some(action) = ui.pending_power {
                         match ui.hit_dialog(w, h, pos) {
                             Some(Choice::Confirm) => {
@@ -1662,6 +1683,25 @@ fn main() {
                         }
                     }
                     if event.state != ElementState::Pressed || ui.powering.is_some() {
+                        return;
+                    }
+                    // The key help: F1 shows it; while it is up it takes
+                    // every key (Esc, F1, ? or q close it), so nothing is
+                    // typed, cleared or started underneath. '?' and '/'
+                    // type as before: only F1 opens it.
+                    let kev = keymap::kit_key(
+                        &event.logical_key,
+                        event.text.as_deref(),
+                        ui.ctrl,
+                        ui.shift,
+                    );
+                    if ui.help.key(&kev) {
+                        window.request_redraw();
+                        return;
+                    }
+                    if keys.lookup(&kev) == Some(keymap::K::Help) {
+                        ui.help.show();
+                        window.request_redraw();
                         return;
                     }
                     if let Some(action) = ui.pending_power {
@@ -1817,6 +1857,18 @@ fn main() {
                                 );
                             }
                         }
+                    }
+                    if ui.help.open {
+                        // Last, over the look (the greeter's own text size).
+                        let font_px = 16.0 * scale_for(form.h) / nirukit::look::scale();
+                        keymap::paint_help(
+                            &mut painter,
+                            &fonts,
+                            &ui.theme,
+                            &mut ui.help,
+                            &keys,
+                            font_px,
+                        );
                     }
                     if let Ok(mut buffer) = surface.buffer_mut() {
                         if buffer.len() == scene.frame.len() {

@@ -137,7 +137,7 @@ pub fn message(action: PowerAction, result: &PowerResult) -> Option<String> {
             }
         }),
         PowerResult::Failed => Some(format!("Could not {verb}")),
-        PowerResult::TimedOut => Some(format!("Could not {verb}: no answer within 10 s")),
+        PowerResult::TimedOut => Some(nirukit::look::could_not(verb, "no answer within 10 s")),
     }
 }
 

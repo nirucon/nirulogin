@@ -167,6 +167,7 @@ user = "_greetd"
 
 | Key | Action |
 |---|---|
+| `F1` | Show the keys (Esc, F1 or a click outside closes the help) |
 | `Enter` | Sign in (the button shows "Signing in…" meanwhile), or answer an extra PAM prompt |
 | `Tab` / `Shift+Tab` | Move between username, password, keyboard layout, Power off and Restart |
 | `F2` or `Ctrl+Space` | Switch keyboard layout (never typed into a field) |

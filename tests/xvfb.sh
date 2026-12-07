@@ -44,7 +44,8 @@ alive() { kill -0 "$1" 2>/dev/null; }
 
 cpu_ticks() { awk '{print $14 + $15}' "/proc/$1/stat"; }
 
-display=97
+# NIRULOGIN_DISPLAY_BASE: the styles use the displays after it (:98 on).
+display=${NIRULOGIN_DISPLAY_BASE:-97}
 : > "$OUT/cpu.txt"
 for style in $STYLES; do
   display=$((display + 1))
@@ -92,9 +93,18 @@ for style in $STYLES; do
   awk -v s="$style" -v d=$((t1 - t0)) -v hz="$hz" -v n="$CPU_SECONDS" \
     'BEGIN { printf "%s %.2f%% cpu (%d ticks in %d s)\n", s, 100 * d / hz / n, d, n }' >> "$OUT/cpu.txt"
 
-  # Restart -> Username -> Password, then the right password.
+  # Restart -> Username -> Password. F1 shows the key help, which takes
+  # every key while it is up ('x' is not typed) until Esc closes it (the
+  # password is not cleared by that Esc either).
   key Tab; key Tab
-  xdotool type --delay 60 right; key Return
+  key F1
+  shot "$style-help"
+  alive "$app" || fail "$style: the greeter exited with the help up"
+  xdotool type --delay 60 x; key Escape
+  # Then the right password, with a '?' typed and taken out again: '?'
+  # types into the field (it does not open the help).
+  xdotool type --delay 60 'righ?'; key BackSpace; xdotool type --delay 60 t
+  key Return
   i=0
   while alive "$app" && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
   alive "$app" && fail "$style: the greeter did not exit after Success"

@@ -94,6 +94,7 @@ pub fn caps_lock_from_mask(mask: u16) -> bool {
 pub struct X11 {
     conn: RustConnection,
     root: Window,
+    screen: usize,
     randr: bool,
 }
 
@@ -107,7 +108,12 @@ impl X11 {
             .and_then(|c| c.reply().ok())
             .map(|v| v.major_version > 1 || (v.major_version == 1 && v.minor_version >= 5))
             .unwrap_or(false);
-        Some(Self { conn, root, randr })
+        Some(Self {
+            conn,
+            root,
+            screen,
+            randr,
+        })
     }
 
     pub fn screen(&self) -> Option<Screen> {
@@ -144,6 +150,13 @@ impl X11 {
             &monitors,
             pointer,
         ))
+    }
+
+    /// Find the suite's HiDPI scale (`nirukit::look`) on this display and
+    /// use it from now on: `NIRU_UI_SCALE`, else `ui_scale` in
+    /// `~/.config/niruwm/appearance.toml`, else `Xft.dpi` / 96, else 1.
+    pub fn detect_ui_scale(&self) -> f32 {
+        nirukit::look::detect_scale(&self.conn, self.screen)
     }
 
     pub fn caps_lock(&self) -> bool {
