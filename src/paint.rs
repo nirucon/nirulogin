@@ -62,7 +62,7 @@ fn load_first(paths: &[&str]) -> Result<Font, String> {
     for path in paths {
         if Path::new(path).is_file() {
             let text = Text::new(Some(path)).map_err(|e| format!("cannot load {e}"))?;
-            return Ok(Font(Rc::new(RefCell::new(text.without_fallback()))));
+            return Ok(Font(Rc::new(RefCell::new(text.without_symbols()))));
         }
     }
     Err("no usable system font found".into())

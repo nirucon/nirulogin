@@ -204,11 +204,11 @@ impl Metrics {
     pub fn of(font: &Font) -> Self {
         let mut t = font.text();
         let s = t.size(100.0);
-        let (ascent, descent, line_gap) = t.v_metrics(s);
+        let m = t.metrics(s.px);
         Self {
             advance: t.advance('#', s) / 100.0,
-            line: (ascent - descent + line_gap) / 100.0,
-            ascent: ascent / 100.0,
+            line: (m.ascent - m.descent + m.line_gap) / 100.0,
+            ascent: m.ascent / 100.0,
         }
     }
 
