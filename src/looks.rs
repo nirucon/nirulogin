@@ -24,6 +24,7 @@ use crate::paint::{Fonts, Painter};
 use crate::power::PowerAction;
 use crate::theme::{contrast, readable, Color, Style, Theme};
 use crate::{chrome, deck, draw_power_icon, studio, Choice, Field, Layout, Ui};
+use nirukit::icons as nf;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use zeroize::Zeroizing;
 
@@ -241,8 +242,17 @@ fn field_box(p: &mut Painter, k: &Skin, x: f32, y: f32, w: f32, h: f32, focused:
     }
 }
 
-/// A line icon of a person (head and shoulders).
-pub fn user_icon(p: &mut Painter, cx: f32, cy: f32, s: f32, c: Color) {
+/// The size of a Nirufont icon standing in for a line icon at scale `s`.
+pub fn icon_px(s: f32) -> f32 {
+    24.0 * s
+}
+
+/// A line icon of a person (head and shoulders); Nirufont's `user` when the
+/// greeter's font is Nirufont Sans.
+pub fn user_icon(p: &mut Painter, fonts: &Fonts, cx: f32, cy: f32, s: f32, c: Color) {
+    if p.icon(&fonts.regular, nf::USER, cx, cy, icon_px(s), c) {
+        return;
+    }
     let t = (1.4 * s).max(1.0);
     p.ring(cx, cy - 3.0 * s, 3.0 * s, t, 0.0, 0.0, c);
     let r = 6.0 * s;
@@ -250,8 +260,12 @@ pub fn user_icon(p: &mut Painter, cx: f32, cy: f32, s: f32, c: Color) {
     p.ring(cx, cy + 8.0 * s, r, t, std::f32::consts::PI, 1.75, c);
 }
 
-/// A line icon of a padlock.
-pub fn lock_icon(p: &mut Painter, cx: f32, cy: f32, s: f32, c: Color) {
+/// A line icon of a padlock; Nirufont's `lock` when the greeter's font is
+/// Nirufont Sans.
+pub fn lock_icon(p: &mut Painter, fonts: &Fonts, cx: f32, cy: f32, s: f32, c: Color) {
+    if p.icon(&fonts.regular, nf::LOCK, cx, cy + 2.0 * s, icon_px(s), c) {
+        return;
+    }
     let t = (1.4 * s).max(1.0);
     p.ring(cx, cy - 2.5 * s, 3.5 * s, t, std::f32::consts::PI, 1.6, c);
     p.line(cx - 3.5 * s, cy - 2.5 * s, cx - 3.5 * s, cy, t, c);
@@ -270,8 +284,12 @@ pub fn lock_icon(p: &mut Painter, cx: f32, cy: f32, s: f32, c: Color) {
     p.disc(cx, cy + 4.5 * s, 1.2 * s, c);
 }
 
-/// A line icon of a keyboard.
-pub fn keyboard_icon(p: &mut Painter, cx: f32, cy: f32, s: f32, c: Color) {
+/// A line icon of a keyboard; Nirufont's `keyboard` when the greeter's font
+/// is Nirufont Sans.
+pub fn keyboard_icon(p: &mut Painter, fonts: &Fonts, cx: f32, cy: f32, s: f32, c: Color) {
+    if p.icon(&fonts.regular, nf::KEYBOARD, cx, cy, icon_px(s), c) {
+        return;
+    }
     p.rounded_stroke(cx - 8.0 * s, cy - 5.0 * s, 16.0 * s, 10.0 * s, 1.5 * s, c);
     for row in 0..2 {
         for col in 0..4 {
@@ -327,8 +345,8 @@ pub fn draw_form(ui: &Ui, p: &mut Painter, fonts: &Fonts, l: &Layout, k: &Skin) 
             let c = if focused { k.focus } else { icon };
             let (cx, cy) = (l.left + pad + 6.0 * s, y + l.field_h / 2.0);
             match field {
-                Field::Username => user_icon(p, cx, cy, s, c),
-                _ => lock_icon(p, cx, cy - 2.0 * s, s, c),
+                Field::Username => user_icon(p, fonts, cx, cy, s, c),
+                _ => lock_icon(p, fonts, cx, cy - 2.0 * s, s, c),
             }
         }
         let tx = l.left + pad + icon_w;
@@ -370,7 +388,14 @@ pub fn draw_form(ui: &Ui, p: &mut Painter, fonts: &Fonts, l: &Layout, k: &Skin) 
     }
     if ui.caps_lock {
         let size = 11.0 * s;
-        let text = "Caps Lock is on";
+        // With Nirufont, the solid caps-lock icon leads the warning.
+        let icon = nf::solid(nf::CAPS_LOCK);
+        let text = if fonts.regular.text().covers(icon) {
+            format!("{icon} Caps Lock is on")
+        } else {
+            "Caps Lock is on".to_string()
+        };
+        let text = text.as_str();
         if k.caps_right {
             let w = p.text_width(&fonts.regular, size, text);
             p.text(
@@ -620,8 +645,10 @@ pub fn draw_controls(ui: &Ui, p: &mut Painter, fonts: &Fonts, l: &Layout, k: &Co
         let icon_cx = fx + 14.0 * s;
         let icon_cy = fy + fh / 2.0;
         match action {
-            Some(action) => draw_power_icon(p, action, icon_cx, icon_cy, s, colour),
-            None if k.kind == ControlKind::Flat => keyboard_icon(p, icon_cx, icon_cy, s, colour),
+            Some(action) => draw_power_icon(p, fonts, action, icon_cx, icon_cy, s, colour),
+            None if k.kind == ControlKind::Flat => {
+                keyboard_icon(p, fonts, icon_cx, icon_cy, s, colour)
+            }
             None => {}
         }
         let tx = match (action, k.kind) {

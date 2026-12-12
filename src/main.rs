@@ -715,7 +715,7 @@ impl Ui {
             let color = if focused { t.foreground } else { t.muted };
             let icon_cx = rect.0 as f32 + 14.0 * l.scale;
             let icon_cy = rect.1 as f32 + rect.3 as f32 / 2.0;
-            draw_power_icon(painter, action, icon_cx, icon_cy, l.scale, color);
+            draw_power_icon(painter, fonts, action, icon_cx, icon_cy, l.scale, color);
             painter.text(
                 &fonts.regular,
                 12.0 * l.scale,
@@ -962,14 +962,24 @@ fn inside(rect: (i32, i32, i32, i32), pos: (f64, f64)) -> bool {
         && pos.1 <= f64::from(y + h)
 }
 
+/// The power or restart line icon; Nirufont's `power` and `reboot` when
+/// the greeter's font is Nirufont Sans.
 fn draw_power_icon(
     painter: &mut Painter,
+    fonts: &paint::Fonts,
     action: PowerAction,
     cx: f32,
     cy: f32,
     scale: f32,
     color: Color,
 ) {
+    let icon = match action {
+        PowerAction::PowerOff => nirukit::icons::POWER,
+        PowerAction::Reboot => nirukit::icons::REBOOT,
+    };
+    if painter.icon(&fonts.regular, icon, cx, cy, looks::icon_px(scale), color) {
+        return;
+    }
     let r = 5.5 * scale;
     let t = 1.5 * scale;
     match action {

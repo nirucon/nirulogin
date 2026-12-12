@@ -270,8 +270,22 @@ ascii banner like the NIRUX screensaver and lock screen:
 
 `style = "classic"` restores the look of NIRULOGIN 0.2: the clock, a "NIRUX"
 title and the tagline above the form, with no animation. The banner uses a
-monospace font (DejaVu Sans Mono or Liberation Mono) and falls back to the
-regular font when none is installed.
+monospace font (Nirufont Mono, else DejaVu Sans Mono or Liberation Mono) and
+falls back to the regular font when none is installed.
+
+### Fonts and icons
+
+The greeter runs before anyone logs in, so it only sees fonts installed for
+every account, and it never starts `fc-match` or another program to find
+them. It looks for Nirufont by file name in `/usr/local/share/fonts/nirufont`
+(where NIRUX installs it when NIRULOGIN is the display manager),
+`/usr/share/fonts/nirufont`, `/usr/share/fonts/truetype/nirufont` and
+`/usr/share/fonts/TTF` (each also with a `ttf/` folder); `NIRULOGIN_FONT_DIR`
+names a folder to look in first. With Nirufont the text is Nirufont Sans
+(SemiBold for bold), the `ascii` banner Nirufont Mono, and the user, lock,
+keyboard, power and restart icons and the Caps Lock warning use Nirufont
+icons. Each font that is missing falls back to DejaVu or Liberation, and the
+greeter's own line icons are drawn instead.
 
 ### Power actions and polkit
 

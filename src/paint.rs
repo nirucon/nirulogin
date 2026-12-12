@@ -30,25 +30,75 @@ pub struct Fonts {
     pub mono: Font,
 }
 
+/// Where NIRUX installs Nirufont for every account (the greeter runs as a
+/// system user, before any login, so the per-user fonts are not seen), and
+/// where a distribution package would put it. `NIRULOGIN_FONT_DIR` comes
+/// first (tests, previews). No `fc-match`: the files are looked up by name.
+const NIRUFONT_DIRS: &[&str] = &[
+    "/usr/local/share/fonts/nirufont",
+    "/usr/share/fonts/nirufont",
+    "/usr/share/fonts/truetype/nirufont",
+    "/usr/share/fonts/TTF",
+];
+
+/// The paths of Nirufont file `name` in `dirs`, also in a `ttf/` folder
+/// (the release archive's layout).
+fn nirufont_paths(dirs: &[String], name: &str) -> Vec<String> {
+    dirs.iter()
+        .flat_map(|d| [format!("{d}/{name}"), format!("{d}/ttf/{name}")])
+        .collect()
+}
+
+fn nirufont_dirs() -> Vec<String> {
+    std::env::var("NIRULOGIN_FONT_DIR")
+        .ok()
+        .filter(|d| !d.is_empty())
+        .into_iter()
+        .chain(NIRUFONT_DIRS.iter().map(|d| d.to_string()))
+        .collect()
+}
+
 impl Fonts {
+    /// Nirufont Sans (Regular, SemiBold) and Nirufont Mono when installed
+    /// system-wide, else DejaVu or Liberation as before; each font on its
+    /// own, so a partial install still uses what is there.
     pub fn load() -> Result<Self, String> {
-        let regular = load_first(&[
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-            "/usr/share/fonts/TTF/DejaVuSans.ttf",
-        ])?;
-        let bold = load_first(&[
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-            "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
-        ])
+        Self::load_from(&nirufont_dirs())
+    }
+
+    fn load_from(dirs: &[String]) -> Result<Self, String> {
+        let list = |nirufont: &str, old: &[&str]| -> Vec<String> {
+            nirufont_paths(dirs, nirufont)
+                .into_iter()
+                .chain(old.iter().map(|p| p.to_string()))
+                .collect()
+        };
+        let regular = load_first(&list(
+            "NirufontSans-Regular.ttf",
+            &[
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+                "/usr/share/fonts/TTF/DejaVuSans.ttf",
+            ],
+        ))?;
+        let bold = load_first(&list(
+            "NirufontSans-SemiBold.ttf",
+            &[
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+                "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+            ],
+        ))
         .unwrap_or_else(|_| regular.clone());
-        let mono = load_first(&[
-            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
-            "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
-            "/usr/share/fonts/dejavu/DejaVuSansMono.ttf",
-        ])
+        let mono = load_first(&list(
+            "NirufontMono-Regular.ttf",
+            &[
+                "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+                "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+                "/usr/share/fonts/dejavu/DejaVuSansMono.ttf",
+            ],
+        ))
         .unwrap_or_else(|_| regular.clone());
         Ok(Self {
             regular,
@@ -58,7 +108,7 @@ impl Fonts {
     }
 }
 
-fn load_first(paths: &[&str]) -> Result<Font, String> {
+fn load_first(paths: &[String]) -> Result<Font, String> {
     for path in paths {
         if Path::new(path).is_file() {
             let text = Text::new(Some(path)).map_err(|e| format!("cannot load {e}"))?;
@@ -413,6 +463,42 @@ impl Painter {
         self.fill(x.saturating_add(w as i32 - 1), y, 1, h, color);
     }
 
+    /// Draw `icon` (a Nirufont icon) with its ink centred on (`cx`, `cy`)
+    /// at `size` px, when `font` itself has it (Nirufont Sans); false
+    /// otherwise, and the caller draws its own line icon.
+    pub fn icon(
+        &mut self,
+        font: &Font,
+        icon: char,
+        cx: f32,
+        cy: f32,
+        size: f32,
+        color: Color,
+    ) -> bool {
+        let ink = {
+            let mut t = font.text();
+            if !t.covers(icon) {
+                return false;
+            }
+            let px = t.size(size);
+            t.glyph(icon, px).map(|g| (g.x, g.y, g.w, g.h))
+        };
+        let Some((x, y, w, h)) = ink else {
+            return false;
+        };
+        let pen = cx - (x as f32 + w as f32 / 2.0);
+        let baseline = cy - (y as f32 + h as f32 / 2.0);
+        self.text(
+            font,
+            size,
+            pen.round(),
+            baseline.round(),
+            &icon.to_string(),
+            color,
+        );
+        true
+    }
+
     pub fn text_width(&self, font: &Font, size: f32, text: &str) -> f32 {
         let mut t = font.text();
         let size = t.size(size);
@@ -511,5 +597,71 @@ impl Painter {
         let g = ((dst >> 8) & 0xff) * inv + u32::from(color.g) * a;
         let b = (dst & 0xff) * inv + u32::from(color.b) * a;
         self.pixels[index] = ((r / 255) << 16) | ((g / 255) << 8) | (b / 255);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nirufont_is_looked_for_flat_and_in_ttf() {
+        let dirs = vec!["/a".to_string(), "/b".to_string()];
+        assert_eq!(
+            nirufont_paths(&dirs, "X.ttf"),
+            vec!["/a/X.ttf", "/a/ttf/X.ttf", "/b/X.ttf", "/b/ttf/X.ttf"]
+        );
+        assert_eq!(NIRUFONT_DIRS[0], "/usr/local/share/fonts/nirufont");
+    }
+
+    #[test]
+    fn without_nirufont_the_old_fonts_are_used() {
+        // Skipped on a machine without system fonts.
+        let Ok(fonts) = Fonts::load_from(&["/nonexistent".to_string()]) else {
+            return;
+        };
+        assert!(!fonts.regular.text().is_nirufont());
+        let mut p = Painter::new(40, 40);
+        let drawn = p.icon(
+            &fonts.regular,
+            nirukit::icons::POWER,
+            20.0,
+            20.0,
+            16.0,
+            Color::WHITE,
+        );
+        assert!(!drawn, "no Nirufont icon without Nirufont");
+    }
+
+    #[test]
+    fn nirufont_icons_are_drawn_centred() {
+        // Only where NIRUFONT_TTF names a folder with the Nirufont files.
+        let Some(dir) = std::env::var("NIRUFONT_TTF").ok() else {
+            return;
+        };
+        let fonts = Fonts::load_from(&[dir]).expect("fonts");
+        assert!(fonts.regular.text().is_nirufont());
+        assert!(fonts.mono.text().is_nirufont());
+        let mut p = Painter::new(40, 40);
+        assert!(p.icon(
+            &fonts.regular,
+            nirukit::icons::POWER,
+            20.0,
+            20.0,
+            16.0,
+            Color::WHITE
+        ));
+        // The ink is centred on (20, 20) to a pixel or two.
+        let lit: Vec<(u32, u32)> = (0..40u32)
+            .flat_map(|y| (0..40u32).map(move |x| (x, y)))
+            .filter(|&(x, y)| p.pixels()[(y * 40 + x) as usize] & 0xffffff != 0)
+            .collect();
+        assert!(!lit.is_empty());
+        let (sx, sy) = lit.iter().fold((0, 0), |(a, b), (x, y)| (a + x, b + y));
+        let (mx, my) = (sx / lit.len() as u32, sy / lit.len() as u32);
+        assert!(
+            (18..=22).contains(&mx) && (18..=22).contains(&my),
+            "{mx},{my}"
+        );
     }
 }

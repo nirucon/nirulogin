@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.0 (2026-12-12)
+
+Nirufont is the greeter's font, with the old fonts as fallback. Built on
+NIRUKIT 0.11.0.
+
+- **Nirufont.** The text is Nirufont Sans (Regular, SemiBold for the bold
+  text) and the `ascii` banner Nirufont Mono when Nirufont is installed for
+  every account: `/usr/local/share/fonts/nirufont` (where NIRUX installs it
+  when NIRULOGIN is the display manager), `/usr/share/fonts/nirufont`,
+  `/usr/share/fonts/truetype/nirufont` or `/usr/share/fonts/TTF`, each also
+  with a `ttf/` folder. The greeter still never starts `fc-match` or any
+  other program: the files are looked up by name, and each font that is not
+  there falls back to DejaVu or Liberation as before.
+  `NIRULOGIN_FONT_DIR` names another folder to look in first (tests,
+  previews).
+- **Icons.** With Nirufont the user, lock, keyboard, power and restart icons
+  are Nirufont's (`user`, `lock`, `keyboard`, `power`, `reboot`) and "Caps
+  Lock is on" leads with the solid `caps-lock` icon; without it the
+  greeter's own line icons are drawn as before.
+
 ## 0.6.0 (2026-12-07)
 
 Needs NIRUKIT 0.6.0.

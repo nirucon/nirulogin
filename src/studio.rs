@@ -247,7 +247,14 @@ pub fn paint_base(p: &mut Painter, theme: &Theme, fonts: &Fonts, g: &Geom, wallp
     p.rounded_stroke(cx, cy, cw, ch, r, t.sep);
     let pad = 28.0 * s;
     let ix = cx + pad + 8.0 * s;
-    looks::user_icon(p, ix, g.header_y - 6.0 * s, s * 1.1, t.accent_on_panel());
+    looks::user_icon(
+        p,
+        fonts,
+        ix,
+        g.header_y - 6.0 * s,
+        s * 1.1,
+        t.accent_on_panel(),
+    );
     {
         p.text(
             &fonts.bold,
