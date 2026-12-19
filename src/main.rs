@@ -2045,8 +2045,11 @@ fn main() {
                                 ui.pending_power.is_some(),
                             );
                         } else if ui.pending_power.is_none()
+                            && !ui.help.open
                             && (painter.width(), painter.height()) == (form.w, form.h)
                         {
+                            // Never over the power question or the key
+                            // help: they stand over the logo and the clock.
                             if ui.style == Style::HaxxrainCalm {
                                 let rects = lk.haxx.tick(
                                     &mut painter,

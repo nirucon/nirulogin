@@ -18,6 +18,10 @@
   `ascii`. The greeter's own default stays `ascii`; NIRUX 0.15.46 writes
   `haxxrain-calm` as its default.
 
+### Fixed
+
+- `chrome`: the logo's glint no longer draws over the key help (F1).
+
 ## 0.7.0 (2026-12-12)
 
 Nirufont is the greeter's font, with the old fonts as fallback. Built on
