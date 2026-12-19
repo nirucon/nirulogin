@@ -89,7 +89,7 @@ a second for the 1.3 s intro and 20 for the 0.9 s glint every 20 s. Idle
 CPU under Xvfb at 1920x1080 over 30 s: ascii 1.0 %, classic 0.8 %, chrome
 0.9 %, deck 1.3 %, studio 1.3 % of one core. `haxxrain-calm` keeps its
 rain running at 15 frames a second but puts only the cells that changed
-on the screen, never the form: about 2.5 % of one core under Xvfb at
+on the screen, never the form: 2.5 to 4.5 % of one core under Xvfb at
 1920x1080 (other monitors are drawn once, still).
 
 **Never blank.** A look that does not fit the form monitor (for example
