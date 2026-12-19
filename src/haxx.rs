@@ -88,8 +88,10 @@ pub fn layout(ui: &Ui, width: u32, height: u32) -> Option<Layout> {
 
 /// The scene's colours from the login theme.
 fn colours(theme: &Theme) -> Colours {
+    // Pure black ground, as NIRULOCK and NIRUSCREENSAVER have it for
+    // every theme, so the three screens are the same picture.
     let pal = Palette {
-        background: theme.background.pixel(),
+        background: 0x000000,
         foreground: theme.foreground.pixel(),
         muted: theme.muted.pixel(),
         border: theme.border.pixel(),
