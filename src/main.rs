@@ -3,6 +3,7 @@ mod chrome;
 mod deck;
 mod display;
 mod greetd;
+mod haxx;
 mod keymap;
 mod looks;
 #[cfg(test)]
@@ -1160,6 +1161,7 @@ fn lay_out_ascii(ascii: &mut Ascii, scene: &mut Scene, ui: &Ui) {
 struct Looks {
     ascii: Ascii,
     chrome: chrome::Anim,
+    haxx: haxx::Anim,
 }
 
 impl Looks {
@@ -1169,6 +1171,7 @@ impl Looks {
         match ui.style {
             Style::Ascii => Some(self.ascii.deadline()),
             Style::Chrome => self.chrome.deadline(),
+            Style::HaxxrainCalm => self.haxx.deadline(),
             _ => None,
         }
     }
@@ -1182,6 +1185,20 @@ fn present_form_rect(
     window: &winit::window::Window,
     r: Rect,
 ) {
+    present_form_rects(scene, painter, surface, window, &[r]);
+}
+
+/// Present rectangles of the form monitor (monitor local) in one go.
+fn present_form_rects(
+    scene: &Scene,
+    painter: &Painter,
+    surface: &mut softbuffer::Surface<Rc<winit::window::Window>, Rc<winit::window::Window>>,
+    window: &winit::window::Window,
+    rects: &[Rect],
+) {
+    if rects.is_empty() {
+        return;
+    }
     let form = scene.screen.form;
     let sw = scene.screen.width as usize;
     let Ok(mut buffer) = surface.buffer_mut() else {
@@ -1191,28 +1208,35 @@ fn present_form_rect(
         window.request_redraw();
         return;
     }
-    let x0 = r.x.max(0) as u32;
-    let y0 = r.y.max(0) as u32;
-    let x1 = (r.x + r.w as i32).min(form.w as i32).max(0) as u32;
-    let y1 = (r.y + r.h as i32).min(form.h as i32).max(0) as u32;
-    if x1 <= x0 || y1 <= y0 {
-        return;
-    }
-    for y in y0..y1 {
-        let s = (y * form.w + x0) as usize;
-        let d = (form.y as usize + y as usize) * sw + form.x as usize + x0 as usize;
-        let n = (x1 - x0) as usize;
-        if let (Some(src), Some(dst)) = (painter.pixels().get(s..s + n), buffer.get_mut(d..d + n)) {
-            dst.copy_from_slice(src);
+    let mut damage = Vec::with_capacity(rects.len());
+    for r in rects {
+        let x0 = r.x.max(0) as u32;
+        let y0 = r.y.max(0) as u32;
+        let x1 = (r.x + r.w as i32).min(form.w as i32).max(0) as u32;
+        let y1 = (r.y + r.h as i32).min(form.h as i32).max(0) as u32;
+        if x1 <= x0 || y1 <= y0 {
+            continue;
         }
+        for y in y0..y1 {
+            let s = (y * form.w + x0) as usize;
+            let d = (form.y as usize + y as usize) * sw + form.x as usize + x0 as usize;
+            let n = (x1 - x0) as usize;
+            if let (Some(src), Some(dst)) =
+                (painter.pixels().get(s..s + n), buffer.get_mut(d..d + n))
+            {
+                dst.copy_from_slice(src);
+            }
+        }
+        damage.push(softbuffer::Rect {
+            x: form.x as u32 + x0,
+            y: form.y as u32 + y0,
+            width: NonZeroU32::new(x1 - x0).unwrap(),
+            height: NonZeroU32::new(y1 - y0).unwrap(),
+        });
     }
-    let rect = softbuffer::Rect {
-        x: form.x as u32 + x0,
-        y: form.y as u32 + y0,
-        width: NonZeroU32::new(x1 - x0).unwrap(),
-        height: NonZeroU32::new(y1 - y0).unwrap(),
-    };
-    let _ = buffer.present_with_damage(&[rect]);
+    if !damage.is_empty() {
+        let _ = buffer.present_with_damage(&damage);
+    }
 }
 
 const USAGE: &str = "Usage: nirulogin [--preview [--size WxH]] [--style NAME]
@@ -1222,8 +1246,8 @@ NIRULOGIN is normally started by greetd.
   --preview      show the login screen in a window, without greetd: signing
                  in, power actions and keyboard layout changes are disabled
   --size WxH     the preview window size (default 1280x800)
-  --style NAME   ascii, classic, chrome, deck or studio (an unknown name is
-                 ascii); overrides /etc/nirulogin/theme.toml";
+  --style NAME   ascii, classic, chrome, deck, studio or haxxrain-calm (an
+                 unknown name is ascii); overrides /etc/nirulogin/theme.toml";
 
 /// The command line.
 #[derive(Debug, Default, PartialEq)]
@@ -1292,6 +1316,7 @@ fn build_scene(
     ui.fell_back = false;
     looks_state.ascii.clear();
     looks_state.chrome.clear();
+    looks_state.haxx.clear();
     if looks::is_new(ui.style) {
         let style = ui.style;
         let backdrop = scene.form_backdrop.clone();
@@ -1303,6 +1328,7 @@ fn build_scene(
                 backdrop.as_deref(),
                 fonts,
                 &mut looks_state.chrome,
+                &mut looks_state.haxx,
             )
         });
         let others = looks::guarded(style.name(), || {
@@ -1326,6 +1352,7 @@ fn build_scene(
                 ui.style = Style::Ascii;
                 ui.broken = true;
                 looks_state.chrome.clear();
+                looks_state.haxx.clear();
                 scene = Scene::build(scene.screen, &ui.theme, wallpaper);
             }
         }
@@ -1580,6 +1607,7 @@ fn main() {
             },
         ),
         chrome: chrome::Anim::new(),
+        haxx: haxx::Anim::new(),
     };
     let username = if preview {
         std::env::var("NIRULOGIN_USER")
@@ -2019,7 +2047,14 @@ fn main() {
                         } else if ui.pending_power.is_none()
                             && (painter.width(), painter.height()) == (form.w, form.h)
                         {
-                            if let Some(r) = lk.chrome.tick(&mut painter) {
+                            if ui.style == Style::HaxxrainCalm {
+                                let rects = lk.haxx.tick(
+                                    &mut painter,
+                                    scene.form_base.as_deref_mut(),
+                                    &ui.clock,
+                                );
+                                present_form_rects(&scene, &painter, &mut surface, &window, &rects);
+                            } else if let Some(r) = lk.chrome.tick(&mut painter) {
                                 present_form_rect(&scene, &painter, &mut surface, &window, r);
                             }
                         }
@@ -2368,6 +2403,7 @@ mod tests {
         let mut lk = Looks {
             ascii: a,
             chrome: chrome::Anim::new(),
+            haxx: haxx::Anim::new(),
         };
         let scene = build_scene(screen, &mut u, Some(&wallpaper), &mut lk, &fonts);
         let a = &mut lk.ascii;

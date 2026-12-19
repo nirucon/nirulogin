@@ -614,6 +614,14 @@ pub fn draw(ui: &Ui, p: &mut Painter, fonts: &Fonts, l: &Layout, g: &Geom) {
         None,
         &date,
     );
+    draw_parts(ui, p, fonts, l, ui.wallpaper);
+}
+
+/// The form, the bottom controls and the power dialog in the chrome
+/// colours (`wallpaper`: they stand on the darkened wallpaper). The
+/// `haxxrain-calm` look draws them the same way.
+pub fn draw_parts(ui: &Ui, p: &mut Painter, fonts: &Fonts, l: &Layout, wallpaper: bool) {
+    let pal = palette(&ui.theme, wallpaper);
     let k = skin(&ui.theme, &pal);
     looks::draw_form(ui, p, fonts, l, &k);
     let field = ui.theme.surface;

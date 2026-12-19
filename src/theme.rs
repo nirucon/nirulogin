@@ -138,7 +138,9 @@ pub fn readable(fg: Color, bg: Color, min: f32) -> Color {
 /// The login screen's look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Style {
-    /// The NIRUX ascii banner, typed out above the form.
+    /// The NIRUX ascii banner, typed out above the form: the greeter's own
+    /// default and the fallback when another look does not fit or fails
+    /// (NIRUX writes `haxxrain-calm` into theme.toml by default).
     #[default]
     Ascii,
     /// The plain "NIRUX" title and tagline.
@@ -149,16 +151,21 @@ pub enum Style {
     Deck,
     /// Flat and modern like the NIRUX Studio REAPER theme.
     Studio,
+    /// NIRUX haxxrain calm, as on the lock screen and the screensaver:
+    /// binary rain behind the chrome NIRUX logo with the clock under it
+    /// (NIRULOGIN 0.8.0; NIRUX's default look from 0.15.46).
+    HaxxrainCalm,
 }
 
 impl Style {
     /// Every style, in the order settings list them.
-    pub const ALL: [Style; 5] = [
+    pub const ALL: [Style; 6] = [
         Style::Ascii,
         Style::Classic,
         Style::Chrome,
         Style::Deck,
         Style::Studio,
+        Style::HaxxrainCalm,
     ];
 
     pub fn parse(value: &str) -> Option<Self> {
@@ -173,6 +180,7 @@ impl Style {
             Style::Chrome => "chrome",
             Style::Deck => "deck",
             Style::Studio => "studio",
+            Style::HaxxrainCalm => "haxxrain-calm",
         }
     }
 }

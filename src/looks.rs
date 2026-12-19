@@ -23,7 +23,7 @@ use crate::display::Rect;
 use crate::paint::{Fonts, Painter};
 use crate::power::PowerAction;
 use crate::theme::{contrast, readable, Color, Style, Theme};
-use crate::{chrome, deck, draw_power_icon, studio, Choice, Field, Layout, Ui};
+use crate::{chrome, deck, draw_power_icon, haxx, studio, Choice, Field, Layout, Ui};
 use nirukit::icons as nf;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use zeroize::Zeroizing;
@@ -35,11 +35,15 @@ pub enum Geom {
     Chrome(chrome::Geom),
     Deck(deck::Geom),
     Studio(studio::Geom),
+    Haxx(haxx::Geom),
 }
 
 /// True for the looks this module draws.
 pub fn is_new(style: Style) -> bool {
-    matches!(style, Style::Chrome | Style::Deck | Style::Studio)
+    matches!(
+        style,
+        Style::Chrome | Style::Deck | Style::Studio | Style::HaxxrainCalm
+    )
 }
 
 /// The layout of a new look, or `None` when it does not fit.
@@ -48,6 +52,7 @@ pub fn layout(ui: &Ui, style: Style, width: u32, height: u32) -> Option<Layout> 
         Style::Chrome => chrome::layout(ui, width, height),
         Style::Deck => deck::layout(ui, width, height),
         Style::Studio => studio::layout(ui, width, height),
+        Style::HaxxrainCalm => haxx::layout(ui, width, height),
         _ => None,
     }?;
     fits(&l, width, height).then_some(l)
@@ -121,6 +126,7 @@ pub fn paint_base(
     backdrop: Option<&[u32]>,
     fonts: &Fonts,
     anim: &mut chrome::Anim,
+    rain: &mut haxx::Anim,
 ) -> Vec<u32> {
     let mut p = Painter::new(form.w, form.h);
     p.clear_with(backdrop, ui.theme.background);
@@ -134,6 +140,9 @@ pub fn paint_base(
         (Style::Studio, Geom::Studio(g)) => {
             studio::paint_base(&mut p, &ui.theme, fonts, &g, wallpaper)
         }
+        (Style::HaxxrainCalm, Geom::Haxx(g)) => {
+            haxx::paint_base(&mut p, &ui.theme, &g, &ui.clock, rain)
+        }
         _ => {}
     }
     p.into_pixels()
@@ -145,6 +154,7 @@ pub fn paint_other(ui: &Ui, style: Style, p: &mut Painter, fonts: &Fonts, wallpa
         Style::Chrome => chrome::paint_other(p, &ui.theme, wallpaper),
         Style::Deck => deck::paint_other(p, &ui.theme, fonts, wallpaper),
         Style::Studio => studio::paint_other(p, &ui.theme, fonts, wallpaper),
+        Style::HaxxrainCalm => haxx::paint_other(p, &ui.theme),
         _ => {}
     }
 }
@@ -155,6 +165,7 @@ pub fn draw(ui: &Ui, p: &mut Painter, fonts: &Fonts, l: &Layout) {
         Geom::Chrome(g) => chrome::draw(ui, p, fonts, l, &g),
         Geom::Deck(g) => deck::draw(ui, p, fonts, l, &g),
         Geom::Studio(g) => studio::draw(ui, p, fonts, l, &g),
+        Geom::Haxx(_) => haxx::draw(ui, p, fonts, l),
         Geom::Plain => {}
     }
 }
@@ -809,6 +820,7 @@ pub fn pairs(style: Style, theme: &Theme) -> Pairs {
         Style::Chrome => chrome::pairs(theme),
         Style::Deck => deck::pairs(theme),
         Style::Studio => studio::pairs(theme),
+        Style::HaxxrainCalm => haxx::pairs(theme),
         _ => Pairs(Vec::new()),
     }
 }

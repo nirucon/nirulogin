@@ -141,7 +141,7 @@ const SIZES: [(u32, u32); 9] = [
 
 #[test]
 fn every_look_fits_common_monitors_with_its_controls_apart() {
-    for style in [Style::Chrome, Style::Deck, Style::Studio] {
+    for style in [Style::Chrome, Style::Deck, Style::Studio, Style::HaxxrainCalm] {
         for (w, h) in SIZES {
             let u = ui_with(dark(), style);
             let l = looks::layout(&u, style, w, h)
@@ -262,7 +262,7 @@ fn studio_is_two_columns_when_wide_and_stacked_when_narrow() {
 fn every_look_reads_well_in_every_niru_theme() {
     for t in NIRU_THEMES.iter() {
         let theme = theme_file(t);
-        for style in [Style::Chrome, Style::Deck, Style::Studio] {
+        for style in [Style::Chrome, Style::Deck, Style::Studio, Style::HaxxrainCalm] {
             for (what, fg, bg, min) in looks::pairs(style, &theme).0 {
                 let c = contrast(fg, bg);
                 assert!(
@@ -279,14 +279,14 @@ fn every_look_reads_well_in_every_niru_theme() {
 #[test]
 fn a_look_that_does_not_fit_or_fails_falls_back_to_ascii() {
     // Too small for the new looks: ascii, which always draws.
-    for style in [Style::Chrome, Style::Deck, Style::Studio] {
+    for style in [Style::Chrome, Style::Deck, Style::Studio, Style::HaxxrainCalm] {
         let u = ui_with(dark(), style);
         assert_eq!(looks::effective(&u, style, 400, 300), Style::Ascii);
     }
     let Ok(fonts) = Fonts::load() else {
         return;
     };
-    for style in [Style::Chrome, Style::Deck, Style::Studio] {
+    for style in [Style::Chrome, Style::Deck, Style::Studio, Style::HaxxrainCalm] {
         let mut u = ui_with(dark(), style);
         u.fault = true;
         let mut lk = test_looks(&fonts, &u.theme);
@@ -410,7 +410,11 @@ fn test_looks(fonts: &Fonts, theme: &Theme) -> Looks {
     a.skip_typing();
     let mut chrome = chrome::Anim::new();
     chrome.skip_intro();
-    Looks { ascii: a, chrome }
+    Looks {
+        ascii: a,
+        chrome,
+        haxx: haxx::Anim::new(),
+    }
 }
 
 /// Compose the whole screen as the greeter would show it.
