@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.8.0 (2026-12-19)
+
+### Added
+
+- **The `haxxrain-calm` look** (`style = "haxxrain-calm"`): NIRUX
+  haxxrain calm as on the lock screen and the screensaver, drawn by the
+  same code (NIRUKIT 0.16.0, `retro::haxxrain`, feature `haxxrain`):
+  binary rain in the theme's accent on black behind the chrome NIRUX
+  logo, the clock under it, then the form. Same controls, keys and Tab
+  order as every look (username, password with the layout placeholder,
+  layout switch, Power off and Restart behind their confirmation); no
+  time away. The rain never enters the form and the bottom controls, and
+  only the cells that changed are presented, 15 frames a second; other
+  monitors show the rain and the logo still. Safety net as for the other
+  looks: a monitor it does not fit, or a panic while painting, gives
+  `ascii`. The greeter's own default stays `ascii`; NIRUX 0.15.46 writes
+  `haxxrain-calm` as its default.
+
 ## 0.7.0 (2026-12-12)
 
 Nirufont is the greeter's font, with the old fonts as fallback. Built on

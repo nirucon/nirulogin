@@ -20,8 +20,10 @@ no session picker, user avatars, network access or autologin.
   lock screen: the NIRUX banner is typed out in `#` characters above the
   clock and the form, with "A MINIMAL X11 DESKTOP" under it and a blinking
   block cursor. The form works from the first frame; the animation never
-  touches input. Four more looks: `classic` (the plain title), `chrome`,
-  `deck` and `studio` (see [Looks](#looks)).
+  touches input. Five more looks: `classic` (the plain title), `chrome`,
+  `deck`, `studio` and `haxxrain-calm`, the lock screen's and screensaver's
+  rain, logo and clock (see [Looks](#looks)). NIRUX (0.15.46 and later)
+  sets `haxxrain-calm` by default.
 - Username prefill: `NIRULOGIN_USER` if set, otherwise the last user who signed
   in successfully, otherwise the only human account (uid ≥ 1000 with a valid
   login shell), otherwise an empty, focused field.
@@ -60,6 +62,7 @@ Every look works without a mouse.
 | `chrome` | The NIRUX logo in shaded chrome letters with a bevel, an outline and a drop shadow, over raster bars in the theme colours, like the title screens of the NIRUX games. It appears with a short tape loader flicker and a left to right reveal (1.3 s), then stands still; every 20 s a glint sweeps across it. The tagline and the clock are in the NIRUX retro font |
 | `deck` | A hi-fi front panel like NIRUX AUDIO and NIRUAMP: a brushed chassis with screws, the clock and the date on a recessed dot-matrix LCD (with READY, KBD and CAPS annunciators), the fields in recessed slots, a lamp button to sign in and lamp buttons for the layout, Power off and Restart |
 | `studio` | Flat and modern like the NIRUX Studio REAPER theme: matte layers, 1 px lines, a large clock, a card with the form, the accent as a fill, line icons, and a bar along the bottom |
+| `haxxrain-calm` | NIRUX haxxrain calm, the same picture as the lock screen and the screensaver (drawn by the same NIRUKIT code): binary rain in the theme's accent on black behind the chrome NIRUX logo, the clock under it, then the form. No time away. NIRUX's default look from 0.15.46 |
 
 ![chrome](docs/screenshots/chrome-dark.png)
 ![deck](docs/screenshots/deck-dark.png)
@@ -84,14 +87,17 @@ only the clock and the caret are redrawn, twice a second, as in `ascii`.
 Only `chrome` animates afterwards, and only its logo's rectangle: 25 frames
 a second for the 1.3 s intro and 20 for the 0.9 s glint every 20 s. Idle
 CPU under Xvfb at 1920x1080 over 30 s: ascii 1.0 %, classic 0.8 %, chrome
-0.9 %, deck 1.3 %, studio 1.3 % of one core.
+0.9 %, deck 1.3 %, studio 1.3 % of one core. `haxxrain-calm` keeps its
+rain running at 15 frames a second but puts only the cells that changed
+on the screen, never the form: about 2.5 % of one core under Xvfb at
+1920x1080 (other monitors are drawn once, still).
 
 **Never blank.** A look that does not fit the form monitor (for example
 `deck` needs 440 px of width) is replaced by `ascii` on that monitor. A
 look that fails while painting is caught and replaced by `ascii` for the
 rest of the run, and that frame already shows the form. An unknown style,
 a missing or bad theme file, or a NIRULOGIN older than 0.4 reading
-`chrome`, `deck` or `studio` all show `ascii`. The new looks need no font
+`chrome`, `deck`, `studio` or `haxxrain-calm` all show `ascii`. The new looks need no font
 file beyond the one the greeter already needs: the retro font is compiled
 in.
 
@@ -240,7 +246,7 @@ accent     = "#5a5a60"
 error      = "#d77a7a"
 wallpaper  = "/usr/share/nirulogin/wallpaper.png"   # optional, PNG only
 dim        = 0.45                                   # optional, 0 black .. 1 unchanged
-style      = "ascii"                                # optional: ascii (default), classic, chrome, deck, studio
+style      = "ascii"                                # optional: ascii (default), classic, chrome, deck, studio, haxxrain-calm
 ```
 
 `focus` is read as `accent` when no `accent` line is given (the NIRU theme
