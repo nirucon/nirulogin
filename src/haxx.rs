@@ -223,9 +223,11 @@ pub fn paint_other(p: &mut Painter, theme: &Theme) {
 }
 
 /// The live parts: the form, the controls and the power dialog, as the
-/// `chrome` look draws them on the plain ground.
+/// `chrome` look draws them on a dark ground (its wallpaper colours: the
+/// ground here is black whatever the theme, so a light theme's text must
+/// read on dark).
 pub fn draw(ui: &Ui, p: &mut Painter, fonts: &Fonts, l: &Layout) {
-    chrome::draw_parts(ui, p, fonts, l, false);
+    chrome::draw_parts(ui, p, fonts, l, true);
 }
 
 #[cfg(test)]
