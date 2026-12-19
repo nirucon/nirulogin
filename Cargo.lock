@@ -375,7 +375,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -747,8 +747,8 @@ source = "git+https://github.com/nirucon/nirufont?tag=v0.1.0#5a1d22797073af51c67
 
 [[package]]
 name = "nirukit"
-version = "0.11.0"
-source = "git+https://github.com/nirucon/nirukit?tag=v0.11.0#b83fa55c951c28262b5c44bd6b1d326a21a498d1"
+version = "0.16.0"
+source = "git+https://github.com/nirucon/nirukit?tag=v0.16.0#237f266ccd94bd1d28b4ca3f2bf4776079f5a4a2"
 dependencies = [
  "ab_glyph",
  "libc",
@@ -1073,7 +1073,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
