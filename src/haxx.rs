@@ -154,7 +154,6 @@ impl Anim {
         let facts = Facts {
             time: clock,
             afk: "",
-            away: "",
             prompt: None,
         };
         let rects = scene.update(t, &facts);
@@ -197,7 +196,6 @@ pub fn paint_base(p: &mut Painter, theme: &Theme, g: &Geom, clock: &str, anim: &
     let facts = Facts {
         time: clock,
         afk: "",
-        away: "",
         prompt: None,
     };
     scene.update(0.0, &facts);
