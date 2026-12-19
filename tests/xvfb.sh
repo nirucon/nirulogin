@@ -24,7 +24,7 @@ set -eu
 BIN=$(readlink -f "$1")
 XSHOT=$(readlink -f "$2")
 OUT=$3
-STYLES=${4:-ascii classic chrome deck studio}
+STYLES=${4:-ascii classic chrome deck studio haxxrain-calm}
 CPU_SECONDS=${NIRULOGIN_CPU_SECONDS:-30}
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 mkdir -p "$OUT"
