@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **No black login screen when a screen has no picture.** The greeter now
+  lights every connected output that has no mode, on start and on every
+  RandR change: its preferred mode, upright, to the right of the lit
+  screens, with the first lit screen made primary when none is; an area
+  still held by an unplugged output is turned off once a real screen is
+  lit. Before, a server that started headless or a screen plugged
+  in or back from a deep sleep stayed `connected` but disabled until
+  `xrandr` was run by hand. Lit screens are never moved, so an
+  `xorg.conf.d` layout is kept, and `--preview` never touches the screens.
+  Unit tests for the planning rules; `tests/screens.sh` checks it on a
+  private Xorg with the dummy driver (new `randr` example helper).
+
 ## 0.8.0 (2026-12-19)
 
 ### Added

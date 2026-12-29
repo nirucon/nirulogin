@@ -8,6 +8,7 @@ mod keymap;
 mod looks;
 #[cfg(test)]
 mod looks_tests;
+mod outputs;
 mod paint;
 mod power;
 mod retro;
@@ -1524,6 +1525,16 @@ fn main() {
     if let Some(x) = &x11 {
         x.detect_ui_scale();
     }
+    // A server that started while no screen was connected (or with one
+    // asleep) leaves connected screens without a picture: light them before
+    // the window is sized. A preview never touches the user's screens.
+    if !preview {
+        if let Some(x) = &x11 {
+            for name in x.light_dark_screens() {
+                eprintln!("nirulogin: lit {name}: it was connected without a picture");
+            }
+        }
+    }
     let initial = if preview {
         None
     } else {
@@ -1577,7 +1588,9 @@ fn main() {
     {
         let proxy = proxy.clone();
         thread::spawn(move || {
-            display::watch_screen_changes(|| proxy.send_event(UserEvent::ScreenChanged).is_ok())
+            display::watch_screen_changes(!preview, || {
+                proxy.send_event(UserEvent::ScreenChanged).is_ok()
+            })
         });
     }
 

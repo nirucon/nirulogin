@@ -41,6 +41,19 @@ no session picker, user avatars, network access or autologin.
 - Covers every monitor with the background; the form is drawn on the RandR
   primary monitor (or the monitor under the pointer) and re-laid out when
   monitors change.
+- **Never a black login screen because of a dark output.** An X server
+  lights the screens it finds when it starts and leaves the rest alone, so a
+  screen plugged in later, one back from a deep sleep, or every screen of a
+  server that started headless stays `connected` without a picture. On start
+  and on every RandR change the greeter lights each connected output that
+  has no mode: its preferred mode (else the first mode the server can hold),
+  upright, to the right of the lit screens (on top of the first one when the
+  server does not allow so wide a screen). The first lit screen becomes
+  primary when none is, and an area still held by an unplugged output is
+  turned off once a real screen is lit. Screens that are already lit are
+  never moved, so a layout from `xorg.conf.d` is kept. `--preview` never
+  touches the screens. Each screen it lights is logged
+  (`nirulogin: lit DisplayPort-5: ...`).
 - Optional theme file with colours and a darkened PNG wallpaper; NIRUX writes
   it from the active suite theme.
 - Passwords and responses are held in zeroizing buffers, and the serialized
@@ -322,6 +335,11 @@ agent. When other users are logged in (for example over SSH) the greeter shows
   Xorg (Debian: `xserver-xorg-legacy` and the Xwrapper configuration) and read
   `journalctl -u greetd`. Switch to a TTY and re-enable the previous display
   manager if needed.
+- **A screen stays black at the login screen:** a connected screen without
+  a picture is lit by the greeter (see Features). If it stays black, check
+  `xrandr` as the greeter user (`connected` with modes?) and the greeter's
+  log for a `lit` line; a screen that reports no modes (no EDID yet) is lit
+  as soon as the server sees its modes.
 - **Power off says other users are logged in:** expected while another session
   (for example SSH) is open; power off from a session instead.
 - **Wrong default layout:** edit `/etc/nirulogin/layouts`; the first line wins.
@@ -365,9 +383,20 @@ under Xvfb against a fake greetd (`tests/fake-greetd.py`): a wrong
 password, F2, both power dialogs cancelled, Caps Lock, Tab round to the
 password and a sign-in that must end the greeter after greetd's Success;
 it measures the idle CPU and checks that `--preview` never connects to
-greetd. `XSHOT` is `cargo build --example xshot`. CI runs `cargo fmt
---check`, clippy with `-D warnings`, the tests, `tests/xvfb.sh` and an MSRV
-build.
+greetd. `XSHOT` is `cargo build --example xshot`.
+
+`tests/screens.sh BIN RANDR XSHOT OUTDIR` checks the dark-screen rule on a
+private Xorg with the dummy driver (Xvfb ignores a CRTC being turned off),
+run as the calling user without input devices or a VT: a `--preview` leaves
+a dark screen dark, the greeter lights a screen that is dark when it starts
+(and sizes the root for it), and lights it again when it goes dark while the
+greeter runs. `RANDR` is `cargo build --example randr`; the script skips
+when `xserver-xorg-video-dummy` is not installed. The planning rules
+(several screens, ghosts, CRTC and size limits, primary) are unit tests in
+`src/outputs.rs`.
+
+CI runs `cargo fmt --check`, clippy with `-D warnings`, the tests,
+`tests/xvfb.sh`, `tests/screens.sh` and an MSRV build.
 
 ## Status, disclaimer and how it's made
 

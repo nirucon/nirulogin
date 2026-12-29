@@ -2,7 +2,9 @@
 //!
 //! Everything here is event driven. The RandR watcher blocks in
 //! `wait_for_event` on its own connection and wakes the UI only when the
-//! screen layout changes; Caps Lock is read once per key/focus event.
+//! screen layout changes; Caps Lock is read once per key/focus event. The
+//! real greeter (never a preview) also lights connected screens that have
+//! no picture, on start and on every change (`crate::outputs`).
 
 use x11rb::connection::Connection;
 use x11rb::protocol::randr::{self, ConnectionExt as _};
@@ -159,6 +161,16 @@ impl X11 {
         nirukit::look::detect_scale(&self.conn, self.screen)
     }
 
+    /// Light every connected screen that has no mode (`crate::outputs`),
+    /// asking the server to probe the connectors first. Returns the names
+    /// of the screens it lit.
+    pub fn light_dark_screens(&self) -> Vec<String> {
+        if !self.randr {
+            return Vec::new();
+        }
+        crate::outputs::light_dark_screens(&self.conn, self.root, true)
+    }
+
     pub fn caps_lock(&self) -> bool {
         self.conn
             .query_pointer(self.root)
@@ -189,8 +201,10 @@ impl X11 {
 }
 
 /// Block on RandR screen-change notifications and call `notify` for each.
-/// Runs on its own thread and connection; returns when X goes away.
-pub fn watch_screen_changes(notify: impl Fn() -> bool) {
+/// With `light`, a connected screen without a mode is lit first (a screen
+/// plugged in or back from a deep sleep). Runs on its own thread and
+/// connection; returns when X goes away.
+pub fn watch_screen_changes(light: bool, notify: impl Fn() -> bool) {
     let Some(x) = X11::connect() else {
         return;
     };
@@ -217,6 +231,12 @@ pub fn watch_screen_changes(notify: impl Fn() -> bool) {
         ) {
             // Coalesce a burst (one change emits several notifications).
             while let Ok(Some(_)) = x.conn.poll_for_event() {}
+            if light {
+                // The server has probed already: it sent this event.
+                for name in crate::outputs::light_dark_screens(&x.conn, x.root, false) {
+                    eprintln!("nirulogin: lit {name}: it was connected without a picture");
+                }
+            }
             if !notify() {
                 return;
             }
