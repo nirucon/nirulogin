@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **The keyboard lighting goes dark at the login screen.** With NIRUX, the
+  greeter starts `/usr/local/libexec/nirux-core keyboard greeter`, which
+  darkens every QMK/VIA keyboard (Keychron and others) after
+  `keyboard_idle_off_minutes` without input (a new key in
+  `/etc/nirulogin/theme.toml`, 0 = never; 5 when it is missing) and at once
+  while the display is off, and lights it again on the first key press or
+  mouse movement. The greeter stops it with SIGTERM when it exits, so the
+  keyboards are lit again for the session; a preview never starts it; it is
+  a process of its own, so a keyboard can never stop the login screen.
+  Without the helper nothing happens. `NIRULOGIN_KEYBOARD_HELPER` names
+  another program or (`off`) turns it off. Unit tests for the theme key and
+  the helper's start and stop; `tests/xvfb.sh` checks it with a stand-in
+  helper in every look.
+
 ## 0.8.1 (2026-12-29)
 
 ### Fixed

@@ -260,6 +260,7 @@ error      = "#d77a7a"
 wallpaper  = "/usr/share/nirulogin/wallpaper.png"   # optional, PNG only
 dim        = 0.45                                   # optional, 0 black .. 1 unchanged
 style      = "ascii"                                # optional: ascii (default), classic, chrome, deck, studio, haxxrain-calm
+keyboard_idle_off_minutes = 5                       # optional: keyboard lighting dark after this (0 = never)
 ```
 
 `focus` is read as `accent` when no `accent` line is given (the NIRU theme
@@ -291,6 +292,27 @@ ascii banner like the NIRUX screensaver and lock screen:
 title and the tagline above the form, with no animation. The banner uses a
 monospace font (Nirufont Mono, else DejaVu Sans Mono or Liberation Mono) and
 falls back to the regular font when none is installed.
+
+### Keyboard lighting
+
+With NIRUX, the lighting of a QMK/VIA keyboard (Keychron and others) goes
+dark at the login screen after `keyboard_idle_off_minutes` without a key
+press or mouse movement (5 when the theme file does not say; 0 = never),
+and at once while the display is off. The first key press or mouse
+movement lights it again, with the brightness it had. NIRUX writes the
+value from `idle_off_minutes` in `~/.config/nirux/keyboard.toml` (0 when
+its keyboard lighting is disabled).
+
+The greeter does none of this itself: it starts NIRUX's helper,
+`/usr/local/libexec/nirux-core keyboard greeter [--minutes N]`, when that
+file exists, and stops it (SIGTERM) when it exits, so every keyboard is lit
+again before the session starts. The helper is a process of its own and
+reads the input from the X server itself, so a keyboard that hangs or goes
+away can never stop the login screen. It also ends when the greeter dies or
+the X display closes, and it only changes the brightness in the keyboard's
+RAM, never its saved settings. A `--preview` never starts it.
+`NIRULOGIN_KEYBOARD_HELPER` names another program (tests), and an empty
+value or `off` turns it off. Without NIRUX nothing happens.
 
 ### Fonts and icons
 
@@ -325,6 +347,7 @@ agent. When other users are logged in (for example over SSH) the greeter shows
 | `/etc/greetd/config.toml` | greetd configuration (marked `# NIRULOGIN owner:`) |
 | `/etc/nirulogin/layouts` | Keyboard layouts offered at login |
 | `/etc/nirulogin/theme.toml` | Optional theme, written by NIRUX |
+| `/usr/local/libexec/nirux-core` | NIRUX's keyboard lighting helper, installed by NIRUX (optional) |
 | `/var/lib/nirulogin/last-user` | Last user who signed in successfully (written only after greetd `Success`) |
 | `/etc/polkit-1/rules.d/49-nirulogin-power.rules` | Power off / restart for the greeter user |
 | `/etc/X11/Xwrapper.config` | Debian: lets the greeter user start Xorg (NIRUX-managed) |

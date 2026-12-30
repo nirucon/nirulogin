@@ -16,6 +16,7 @@
 //! wallpaper  = "/usr/share/nirulogin/wallpaper.png"  # PNG, greeter-readable
 //! dim        = "0.55"                                 # 0 = black, 1 = unchanged
 //! style      = "ascii"                                # see Style
+//! keyboard_idle_off_minutes = 5                       # see crate::keyboard
 //! ```
 //!
 //! `style` picks the look: `ascii` (the default) types the NIRUX ascii
@@ -197,6 +198,9 @@ pub struct Theme {
     pub wallpaper: Option<PathBuf>,
     pub dim: f32,
     pub style: Style,
+    /// Minutes without input before the keyboard lighting goes dark (0:
+    /// never; None: the helper's default).
+    pub keyboard_idle_off_minutes: Option<u32>,
 }
 
 impl Default for Theme {
@@ -217,6 +221,7 @@ impl Default for Theme {
             wallpaper: None,
             dim: 0.45,
             style: Style::Ascii,
+            keyboard_idle_off_minutes: None,
         }
     }
 }
@@ -281,6 +286,14 @@ impl Theme {
                 "style" => {
                     if let Some(style) = Style::parse(value) {
                         theme.style = style;
+                    }
+                    continue;
+                }
+                "keyboard_idle_off_minutes" => {
+                    if let Ok(m) = value.parse::<u32>() {
+                        if m <= 1440 {
+                            theme.keyboard_idle_off_minutes = Some(m);
+                        }
                     }
                     continue;
                 }
@@ -400,6 +413,18 @@ mod tests {
     fn absent_theme_is_the_builtin_palette() {
         assert_eq!(Theme::parse(""), Theme::default());
         assert_eq!(Theme::default().background.pixel(), 0x0f0f10);
+    }
+
+    #[test]
+    fn keyboard_idle_minutes() {
+        let m = |t: &str| Theme::parse(t).keyboard_idle_off_minutes;
+        assert_eq!(m(""), None);
+        assert_eq!(m("keyboard_idle_off_minutes = 5\n"), Some(5));
+        assert_eq!(m("keyboard_idle_off_minutes = 0 # never\n"), Some(0));
+        assert_eq!(m("keyboard_idle_off_minutes = \"12\"\n"), Some(12));
+        assert_eq!(m("keyboard_idle_off_minutes = 1441\n"), None);
+        assert_eq!(m("keyboard_idle_off_minutes = -1\n"), None);
+        assert_eq!(m("keyboard_idle_off_minutes = soon\n"), None);
     }
 
     #[test]

@@ -4,6 +4,7 @@ mod deck;
 mod display;
 mod greetd;
 mod haxx;
+mod keyboard;
 mod keymap;
 mod looks;
 #[cfg(test)]
@@ -1507,6 +1508,7 @@ fn main() {
         }
     };
     let mut theme = Theme::load();
+    let keyboard_minutes = theme.keyboard_idle_off_minutes;
     if let Some(style) = options.style {
         theme.style = style;
     }
@@ -1647,9 +1649,17 @@ fn main() {
     let mut exit_after_draw = false;
     let mut reply_tx: Option<Sender<Zeroizing<String>>> = None;
 
+    // The keyboard lighting goes dark after a while without input; dropped
+    // with the event loop, it lights the keyboards again for the session.
+    let keyboard = if preview {
+        None
+    } else {
+        keyboard::start(keyboard_minutes)
+    };
     let keys = keymap::table();
     let _ = event_loop.run(move |event, elwt| {
         let _ = &context;
+        let _ = &keyboard;
         elwt.set_control_flow(ControlFlow::WaitUntil(wake(next_tick, ascii_due)));
         let form = scene.screen.form;
         let local = |pos: (f64, f64)| (pos.0 - f64::from(form.x), pos.1 - f64::from(form.y));
